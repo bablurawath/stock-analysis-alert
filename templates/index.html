@@ -461,6 +461,7 @@
         function StockCard({ item, onSelect }) {
             const [liveCeAsk, setLiveCeAsk] = useState('');
             const [livePeAsk, setLivePeAsk] = useState('');
+            const [showDeepAnalytics, setShowDeepAnalytics] = useState(false);
 
             const badgeClass = item.sentiment === 'BULLISH'
                 ? 'badge-bullish'
@@ -601,7 +602,7 @@
                                             <strong className="text-emerald-300 font-mono text-[11px] block mt-0.5">{item.strike_setup.optimal_buy_window || '02:45 PM – 03:15 PM'}</strong>
                                         </div>
                                     </div>
-                                    {item.strike_setup.q_filing_summary && (
+                                    {item.strike_setup.q_filing_summary && showDeepAnalytics && (
                                         <div className="text-[10px] text-gray-400 font-mono pt-1.5 border-t border-gray-800/80 truncate" title={item.strike_setup.q_filing_summary}>
                                             <span className="text-gray-500 mr-1">📅 5Q Tape:</span>
                                             <span>{item.strike_setup.q_filing_summary}</span>
@@ -609,8 +610,52 @@
                                     )}
                                 </div>
 
+                                {/* Compact 4-Metric Terminal Summary Bar (Always Visible, Zero Clutter) */}
+                                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 mb-2.5 text-[10px]">
+                                    {item.strike_setup.mispricing_meter && (
+                                        <div className="bg-gray-950/90 border border-gray-800 rounded-lg p-1.5 text-center">
+                                            <span className="text-[8px] text-gray-500 uppercase block font-bold">💎 Pricing</span>
+                                            <strong className={`font-mono block truncate ${item.strike_setup.mispricing_meter.color === 'emerald' ? 'text-emerald-300' : (item.strike_setup.mispricing_meter.color === 'rose' ? 'text-rose-300' : 'text-amber-300')}`}>
+                                                {item.strike_setup.mispricing_meter.pill}
+                                            </strong>
+                                        </div>
+                                    )}
+                                    {item.strike_setup.iv_analytics && (
+                                        <div className="bg-gray-950/90 border border-gray-800 rounded-lg p-1.5 text-center">
+                                            <span className="text-[8px] text-gray-500 uppercase block font-bold">📉 IVP / IVBP</span>
+                                            <strong className={`font-mono block truncate ${item.strike_setup.iv_analytics.color === 'emerald' ? 'text-emerald-300' : (item.strike_setup.iv_analytics.color === 'rose' ? 'text-rose-300' : 'text-amber-300')}`}>
+                                                {item.strike_setup.iv_analytics.ivp_pct}% | ±{item.strike_setup.iv_analytics.ivbp_pct}%
+                                            </strong>
+                                        </div>
+                                    )}
+                                    {item.strike_setup.institutional_pcr && (
+                                        <div className="bg-gray-950/90 border border-gray-800 rounded-lg p-1.5 text-center">
+                                            <span className="text-[8px] text-gray-500 uppercase block font-bold">🏛️ PCR ({item.strike_setup.institutional_pcr.pcr})</span>
+                                            <strong className="font-mono text-gray-200 block truncate">
+                                                ₹{item.strike_setup.institutional_pcr.floor_strike}–₹{item.strike_setup.institutional_pcr.ceiling_strike}
+                                            </strong>
+                                        </div>
+                                    )}
+                                    {item.strike_setup.dte_optimizer && (
+                                        <div className="bg-gray-950/90 border border-gray-800 rounded-lg p-1.5 text-center">
+                                            <span className="text-[8px] text-gray-500 uppercase block font-bold">⏱️ Best ({item.strike_setup.dte_optimizer.dte_days}d)</span>
+                                            <strong className="font-mono text-indigo-300 block truncate">
+                                                {item.strike_setup.dte_optimizer.best_tier_name}
+                                            </strong>
+                                        </div>
+                                    )}
+                                </div>
+
+                                <button
+                                    type="button"
+                                    onClick={() => setShowDeepAnalytics(!showDeepAnalytics)}
+                                    className="w-full mb-2.5 py-1.5 px-2.5 rounded-lg bg-gray-900/90 hover:bg-gray-800 border border-gray-800 text-[10px] font-bold text-gray-300 flex items-center justify-between transition">
+                                    <span>{showDeepAnalytics ? '▲ Hide Deep Analytics (PCR Walls, DTE Tiers, IV & 5Q Tape)' : '▼ Show Deep Analytics (PCR Walls, DTE Tiers, IV & 5Q Tape)'}</span>
+                                    <i className={`fa-solid ${showDeepAnalytics ? 'fa-chevron-up' : 'fa-chevron-down'} text-[9px] text-gray-400`}></i>
+                                </button>
+
                                 {/* Volatility Mispricing Meter (Edge 1: Undervalued Straddles Filter) */}
-                                {item.strike_setup.mispricing_meter && (
+                                {showDeepAnalytics && item.strike_setup.mispricing_meter && (
                                     <div className={`rounded-xl p-2.5 mb-2.5 border text-xs ${
                                         item.strike_setup.mispricing_meter.status === 'DEEPLY_UNDERVALUED'
                                             ? 'bg-gradient-to-r from-emerald-950/60 via-teal-950/40 to-gray-950 border-emerald-500/50 shadow-sm shadow-emerald-500/20'
@@ -654,7 +699,7 @@
                                 )}
 
                                 {/* IV, HV30, IVP% & IVBP% (Cheaper Option & Profit Potential) */}
-                                {item.strike_setup.iv_analytics && (
+                                {showDeepAnalytics && item.strike_setup.iv_analytics && (
                                     <div className={`rounded-xl p-2.5 mb-2.5 border text-xs ${
                                         item.strike_setup.iv_analytics.color === 'emerald'
                                             ? 'bg-emerald-950/35 border-emerald-500/40'
@@ -702,7 +747,7 @@
                                 )}
 
                                 {/* Institutional PCR & Smart Money Floor/Ceiling Levels */}
-                                {item.strike_setup.institutional_pcr && (
+                                {showDeepAnalytics && item.strike_setup.institutional_pcr && (
                                     <div className="bg-gray-950/80 border border-gray-800 rounded-xl p-2.5 mb-2.5 text-xs">
                                         <div className="flex items-center justify-between mb-1.5 pb-1.5 border-b border-gray-800/80">
                                             <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider flex items-center space-x-1">
@@ -752,7 +797,7 @@
                                 )}
 
                                 {/* DTE Strike Optimizer (25 to 1 Day Left to Expiry) */}
-                                {item.strike_setup.dte_optimizer && item.strike_setup.dte_optimizer.tier_comparison && (
+                                {showDeepAnalytics && item.strike_setup.dte_optimizer && item.strike_setup.dte_optimizer.tier_comparison && (
                                     <div className="bg-gray-950/80 border border-indigo-500/30 rounded-xl p-2.5 mb-2.5 text-xs">
                                         <div className="flex items-center justify-between mb-1.5">
                                             <span className="text-[10px] font-bold text-indigo-300 uppercase tracking-wider">
@@ -2643,6 +2688,7 @@
             const [loading3Day, setLoading3Day] = useState(false);
             const [broadcasting3Day, setBroadcasting3Day] = useState(false);
             const [broadcastingBoth, setBroadcastingBoth] = useState(false);
+            const [viewMode, setViewMode] = useState('CARDS');
 
             const handleBroadcastTodayAndTomorrow = async () => {
                 setBroadcastingBoth(true);
@@ -3558,10 +3604,111 @@
                                     )}
                                 </div>
                             ) : (
-                                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                                    {filteredItems.map(item => (
-                                        <StockCard key={item.id} item={item} onSelect={setSelectedItem} />
-                                    ))}
+                                <div className="space-y-4">
+                                    <div className="flex items-center justify-between">
+                                        <span className="text-xs text-gray-400 font-mono">
+                                            Showing <strong className="text-white">{filteredItems.length}</strong> stock(s)
+                                        </span>
+                                        <div className="inline-flex rounded-xl bg-gray-900/90 p-1 border border-gray-800">
+                                            <button
+                                                type="button"
+                                                onClick={() => setViewMode('CARDS')}
+                                                className={`px-3 py-1 rounded-lg text-xs font-bold transition ${viewMode === 'CARDS' ? 'bg-blue-600 text-white shadow' : 'text-gray-400 hover:text-white'}`}>
+                                                🃏 Cards
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => setViewMode('TABLE')}
+                                                className={`px-3 py-1 rounded-lg text-xs font-bold transition ${viewMode === 'TABLE' ? 'bg-blue-600 text-white shadow' : 'text-gray-400 hover:text-white'}`}>
+                                                📋 Clean Table
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    {viewMode === 'TABLE' ? (
+                                        <div className="glass-panel rounded-2xl border border-gray-800 overflow-x-auto shadow-2xl">
+                                            <table className="w-full text-left text-xs border-collapse">
+                                                <thead>
+                                                    <tr className="border-b border-gray-800 bg-gray-950/90 text-[10px] uppercase tracking-wider text-gray-400 font-mono">
+                                                        <th className="py-3 px-4">Stock / CMP</th>
+                                                        <th className="py-3 px-3">Signal</th>
+                                                        <th className="py-3 px-3">4Q Avg</th>
+                                                        <th className="py-3 px-3">IVP / IVBP</th>
+                                                        <th className="py-3 px-3">Best DTE Strike</th>
+                                                        <th className="py-3 px-3">PCR &amp; Walls</th>
+                                                        <th className="py-3 px-3">15-Sec Limit</th>
+                                                        <th className="py-3 px-3">Buy Window</th>
+                                                        <th className="py-3 px-4 text-right">Details</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody className="divide-y divide-gray-800/70">
+                                                    {filteredItems.map(item => {
+                                                        const s = item.strike_setup || {};
+                                                        const iv = s.iv_analytics || {};
+                                                        const pcr = s.institutional_pcr || {};
+                                                        const dte = s.dte_optimizer || {};
+                                                        const lbc = s.live_broker_check || {};
+                                                        const avg4q = item.earnings_volatility ? item.earnings_volatility.avg_abs_move : '—';
+                                                        return (
+                                                            <tr key={item.id} className="hover:bg-gray-900/60 transition">
+                                                                <td className="py-3 px-4">
+                                                                    <div className="font-mono font-black text-blue-300">{item.symbol}</div>
+                                                                    <div className="text-[11px] font-mono text-white">₹{item.current_price ? Number(item.current_price).toLocaleString('en-IN') : '—'}</div>
+                                                                </td>
+                                                                <td className="py-3 px-3">
+                                                                    <span className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded border ${
+                                                                        s.decision_tag === 'SURESHOT' ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' :
+                                                                        (s.decision_tag === 'POSITIVE' ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' :
+                                                                        (s.decision_tag === 'SKIP' ? 'bg-rose-500/20 text-rose-300 border-rose-500/40' : 'bg-amber-500/20 text-amber-300 border-amber-500/30'))
+                                                                    }`}>
+                                                                        {s.decision_pill || item.sentiment}
+                                                                    </span>
+                                                                </td>
+                                                                <td className="py-3 px-3 font-mono font-bold text-amber-300">
+                                                                    {avg4q !== '—' ? `±${avg4q}%` : '—'}
+                                                                </td>
+                                                                <td className="py-3 px-3 font-mono text-[11px]">
+                                                                    {iv.ivp_pct !== undefined ? (
+                                                                        <span className={iv.color === 'emerald' ? 'text-emerald-300' : (iv.color === 'rose' ? 'text-rose-300' : 'text-amber-300')}>
+                                                                            {iv.ivp_pct}% | ±{iv.ivbp_pct}%
+                                                                        </span>
+                                                                    ) : '—'}
+                                                                </td>
+                                                                <td className="py-3 px-3 font-mono text-[11px]">
+                                                                    <div className="text-white font-bold">{dte.best_strikes_label || s.strikes_label || '—'}</div>
+                                                                    {dte.dte_days && <div className="text-[10px] text-indigo-300">{dte.best_tier_name} ({dte.dte_days}d)</div>}
+                                                                </td>
+                                                                <td className="py-3 px-3 font-mono text-[11px] text-gray-300">
+                                                                    {pcr.pcr ? `PCR ${pcr.pcr} (₹${pcr.floor_strike}–₹${pcr.ceiling_strike})` : '—'}
+                                                                </td>
+                                                                <td className="py-3 px-3 font-mono text-[11px]">
+                                                                    {lbc.safe_edge_prem ? (
+                                                                        <span><strong className="text-emerald-300">≤₹{lbc.safe_edge_prem}</strong> / <span className="text-rose-300">&gt;₹{lbc.max_parity_prem}</span></span>
+                                                                    ) : '—'}
+                                                                </td>
+                                                                <td className="py-3 px-3 font-mono text-[10px] text-emerald-300">
+                                                                    {s.optimal_buy_window ? s.optimal_buy_window.split('(')[0].trim() : '—'}
+                                                                </td>
+                                                                <td className="py-3 px-4 text-right">
+                                                                    <button
+                                                                        onClick={() => setSelectedItem(item)}
+                                                                        className="px-2.5 py-1 bg-blue-600/20 hover:bg-blue-600/40 text-blue-300 border border-blue-500/30 rounded-lg text-[10px] font-bold transition">
+                                                                        360° →
+                                                                    </button>
+                                                                </td>
+                                                            </tr>
+                                                        );
+                                                    })}
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    ) : (
+                                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                                            {filteredItems.map(item => (
+                                                <StockCard key={item.id} item={item} onSelect={setSelectedItem} />
+                                            ))}
+                                        </div>
+                                    )}
                                 </div>
                             )
                         )}
