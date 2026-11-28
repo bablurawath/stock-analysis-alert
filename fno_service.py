@@ -2136,11 +2136,22 @@ def fetch_today_fno_results() -> List[Dict[str, Any]]:
                 desc = (item.get("desc", "") + " " + item.get("attmntText", "")).lower()
                 
                 if sym in NSE_FNO_SYMBOLS:
-                    is_result = any(keyword in desc for keyword in [
-                        "financial result", "financial results", "outcome of board meeting",
-                        "un-audited financial", "unaudited financial", "audited financial",
-                        "quarterly result", "interim dividend", "q2", "q3", "q4", "q1"
+                    # Exclude post-result transcripts, presentations, newspaper ads, and non-result board outcomes
+                    is_noise = any(nw in desc for nw in [
+                        "transcript", "audio recording", "investor presentation", "newspaper",
+                        "postal ballot", "credit rating", "trading window", "loss of share",
+                        "analysts/institutional", "investor meet"
                     ])
+                    has_explicit_result = any(kw in desc for kw in [
+                        "financial result", "financial results", "un-audited financial",
+                        "unaudited financial", "audited financial", "quarterly result",
+                        "quarterly results", "statement of unaudited", "statement of audited"
+                    ])
+                    is_result_board_outcome = (
+                        "outcome of board meeting" in desc and
+                        any(rw in desc for rw in ["financial", "unaudited", "un-audited", "audited", "quarter ended", "half year ended"])
+                    )
+                    is_result = (not is_noise) and (has_explicit_result or is_result_board_outcome)
 
                     if is_result:
                         if sym in candidates_map:

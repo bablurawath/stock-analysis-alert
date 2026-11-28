@@ -69,11 +69,22 @@ def process_cycle(seen_ids: set):
         # Check if matched with user watchlist OR if it's an F&O stock result
         is_matched = is_in_watchlist(symbol, company, DEFAULT_WATCHLIST)
         is_fno = symbol.strip().upper() in NSE_FNO_SYMBOLS
-        is_fno_result = is_fno and any(w in headline.lower() for w in [
-            "financial result", "financial results", "outcome of board meeting",
-            "un-audited", "unaudited", "audited financial", "quarterly result", "dividend",
-            "board meeting outcome"
+        full_text = f"{headline} {details}".lower()
+        is_noise_ann = any(nw in full_text for nw in [
+            "transcript", "audio recording", "investor presentation", "newspaper",
+            "postal ballot", "credit rating", "trading window", "loss of share",
+            "analysts/institutional", "investor meet"
         ])
+        has_result_kw = any(w in full_text for w in [
+            "financial result", "financial results", "un-audited financial",
+            "unaudited financial", "audited financial", "quarterly result",
+            "quarterly results", "statement of unaudited", "statement of audited"
+        ])
+        is_result_bm = (
+            ("outcome of board meeting" in full_text or "board meeting outcome" in full_text) and
+            any(rw in full_text for rw in ["financial", "unaudited", "un-audited", "audited", "quarter ended", "half year ended"])
+        )
+        is_fno_result = is_fno and (not is_noise_ann) and (has_result_kw or is_result_bm)
 
         # Fetch technicals for the stock
         tech = get_stock_technicals(symbol)
