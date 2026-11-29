@@ -10,6 +10,8 @@
       "company_name": "PIIND (NSE F&O)",
       "quarter": "Q2 FY27",
       "result_date": "04-Nov-2026",
+      "est_next_result_date": "03-Feb-2027",
+      "is_live_result_day": false,
       "reaction_date": "05-Nov-2026",
       "timing": "T+1 Next Day",
       "base_spot": 2187.0,
@@ -112,20 +114,20 @@
           "verdict": "Expensive IV Crush Risk! IVP is high at 93% (IV 82.2%). IVBP (\u00b19.26%) is steep vs \u00b19.38% history."
         },
         "dte_optimizer": {
-          "dte_days": 30,
-          "dte_zone": "EARLY MONTH (30 DTE \u2014 High Time Value)",
+          "dte_days": 20,
+          "dte_zone": "EARLY MONTH (20 DTE \u2014 High Time Value)",
           "zone_tip": "20+ days left: ATM / tight OTM captures delta cleanly; far OTM lags due to slow gamma.",
           "best_tier_name": "ATM (0% OTM)",
           "best_dist_pct": 0.0,
           "best_strikes_label": "2200 CE + 2200 PE",
-          "best_avg_roi_pct": -14.7,
+          "best_avg_roi_pct": -12.2,
           "tier_comparison": [
             {
               "name": "ATM (0% OTM)",
               "short": "ATM",
               "dist_pct": 0.0,
               "strikes_label": "2200 CE + 2200 PE",
-              "avg_roi_pct": -14.7,
+              "avg_roi_pct": -12.2,
               "win_qtrs": 1,
               "total_qtrs": 10
             },
@@ -134,7 +136,7 @@
               "short": "1-OTM",
               "dist_pct": 2.3,
               "strikes_label": "2250 CE + 2150 PE",
-              "avg_roi_pct": -16.6,
+              "avg_roi_pct": -14.1,
               "win_qtrs": 1,
               "total_qtrs": 10
             },
@@ -143,7 +145,7 @@
               "short": "2-OTM",
               "dist_pct": 4.6,
               "strikes_label": "2300 CE + 2100 PE",
-              "avg_roi_pct": -18.7,
+              "avg_roi_pct": -16.3,
               "win_qtrs": 1,
               "total_qtrs": 10
             }
@@ -218,6 +220,8 @@
       "company_name": "CUMMINSIND (NSE F&O)",
       "quarter": "Q2 FY27",
       "result_date": "04-Nov-2026",
+      "est_next_result_date": "03-Feb-2027",
+      "is_live_result_day": false,
       "reaction_date": "05-Nov-2026",
       "timing": "T+1 Next Day",
       "base_spot": 4725.7,
@@ -320,20 +324,20 @@
           "verdict": "Expensive IV Crush Risk! IVP is high at 95% (IV 68.2%). IVBP (\u00b17.69%) is steep vs \u00b17.64% history."
         },
         "dte_optimizer": {
-          "dte_days": 30,
-          "dte_zone": "EARLY MONTH (30 DTE \u2014 High Time Value)",
+          "dte_days": 20,
+          "dte_zone": "EARLY MONTH (20 DTE \u2014 High Time Value)",
           "zone_tip": "20+ days left: ATM / tight OTM captures delta cleanly; far OTM lags due to slow gamma.",
           "best_tier_name": "ATM (0% OTM)",
           "best_dist_pct": 0.0,
           "best_strikes_label": "4700 CE + 4700 PE",
-          "best_avg_roi_pct": -10.6,
+          "best_avg_roi_pct": -7.7,
           "tier_comparison": [
             {
               "name": "ATM (0% OTM)",
               "short": "ATM",
               "dist_pct": 0.0,
               "strikes_label": "4700 CE + 4700 PE",
-              "avg_roi_pct": -10.6,
+              "avg_roi_pct": -7.7,
               "win_qtrs": 2,
               "total_qtrs": 10
             },
@@ -342,7 +346,7 @@
               "short": "1-OTM",
               "dist_pct": 2.1,
               "strikes_label": "4800 CE + 4600 PE",
-              "avg_roi_pct": -12.1,
+              "avg_roi_pct": -9.1,
               "win_qtrs": 2,
               "total_qtrs": 10
             },
@@ -351,7 +355,7 @@
               "short": "2-OTM",
               "dist_pct": 4.2,
               "strikes_label": "4900 CE + 4500 PE",
-              "avg_roi_pct": -13.7,
+              "avg_roi_pct": -10.5,
               "win_qtrs": 2,
               "total_qtrs": 10
             }
@@ -426,6 +430,8 @@
       "company_name": "PAGEIND (NSE F&O)",
       "quarter": "Q2 FY27",
       "result_date": "12-Nov-2026",
+      "est_next_result_date": "11-Feb-2027",
+      "is_live_result_day": false,
       "reaction_date": "12-Nov-2026",
       "timing": "Intraday",
       "base_spot": 36570.0,
@@ -528,21 +534,21 @@
           "verdict": "Expensive IV Crush Risk! IVP is high at 95% (IV 55.8%). IVBP (\u00b16.29%) is steep vs \u00b15.33% history."
         },
         "dte_optimizer": {
-          "dte_days": 30,
-          "dte_zone": "EARLY MONTH (30 DTE \u2014 High Time Value)",
-          "zone_tip": "20+ days left: ATM / tight OTM captures delta cleanly; far OTM lags due to slow gamma.",
+          "dte_days": 12,
+          "dte_zone": "MID MONTH (12 DTE \u2014 Balanced Gamma)",
+          "zone_tip": "10\u201319 days left: 1-Strike OTM balances lower cost with strong gamma acceleration.",
           "best_tier_name": "ATM (0% OTM)",
           "best_dist_pct": 0.0,
           "best_strikes_label": "36500 CE + 36500 PE",
-          "best_avg_roi_pct": -13.9,
+          "best_avg_roi_pct": -7.2,
           "tier_comparison": [
             {
               "name": "ATM (0% OTM)",
               "short": "ATM",
               "dist_pct": 0.0,
               "strikes_label": "36500 CE + 36500 PE",
-              "avg_roi_pct": -13.9,
-              "win_qtrs": 1,
+              "avg_roi_pct": -7.2,
+              "win_qtrs": 2,
               "total_qtrs": 10
             },
             {
@@ -550,8 +556,8 @@
               "short": "1-OTM",
               "dist_pct": 0.7,
               "strikes_label": "36750 CE + 36250 PE",
-              "avg_roi_pct": -14.7,
-              "win_qtrs": 1,
+              "avg_roi_pct": -7.8,
+              "win_qtrs": 2,
               "total_qtrs": 10
             },
             {
@@ -559,8 +565,8 @@
               "short": "2-OTM",
               "dist_pct": 1.4,
               "strikes_label": "37000 CE + 36000 PE",
-              "avg_roi_pct": -15.5,
-              "win_qtrs": 1,
+              "avg_roi_pct": -8.5,
+              "win_qtrs": 2,
               "total_qtrs": 10
             }
           ]
@@ -634,6 +640,8 @@
       "company_name": "SYNGENE (NSE F&O)",
       "quarter": "Q2 FY27",
       "result_date": "27-Oct-2026",
+      "est_next_result_date": "26-Jan-2027",
+      "is_live_result_day": false,
       "reaction_date": "28-Oct-2026",
       "timing": "T+1 Next Day",
       "base_spot": 366.2,
@@ -736,20 +744,20 @@
           "verdict": "Expensive IV Crush Risk! IVP is high at 93% (IV 57.8%). IVBP (\u00b16.51%) is steep vs \u00b18.06% history."
         },
         "dte_optimizer": {
-          "dte_days": 30,
-          "dte_zone": "EARLY MONTH (30 DTE \u2014 High Time Value)",
+          "dte_days": 28,
+          "dte_zone": "EARLY MONTH (28 DTE \u2014 High Time Value)",
           "zone_tip": "20+ days left: ATM / tight OTM captures delta cleanly; far OTM lags due to slow gamma.",
           "best_tier_name": "ATM (0% OTM)",
           "best_dist_pct": 0.0,
           "best_strikes_label": "370 CE + 370 PE",
-          "best_avg_roi_pct": -7.4,
+          "best_avg_roi_pct": -6.7,
           "tier_comparison": [
             {
               "name": "ATM (0% OTM)",
               "short": "ATM",
               "dist_pct": 0.0,
               "strikes_label": "370 CE + 370 PE",
-              "avg_roi_pct": -7.4,
+              "avg_roi_pct": -6.7,
               "win_qtrs": 2,
               "total_qtrs": 10
             },
@@ -758,7 +766,7 @@
               "short": "1-OTM",
               "dist_pct": 2.7,
               "strikes_label": "380 CE + 360 PE",
-              "avg_roi_pct": -9.0,
+              "avg_roi_pct": -8.2,
               "win_qtrs": 2,
               "total_qtrs": 10
             },
@@ -767,7 +775,7 @@
               "short": "2-OTM",
               "dist_pct": 5.5,
               "strikes_label": "390 CE + 350 PE",
-              "avg_roi_pct": -10.9,
+              "avg_roi_pct": -10.0,
               "win_qtrs": 2,
               "total_qtrs": 10
             }
@@ -842,6 +850,8 @@
       "company_name": "DIVISLAB (NSE F&O)",
       "quarter": "Q2 FY27",
       "result_date": "07-Nov-2026",
+      "est_next_result_date": "08-Feb-2027",
+      "is_live_result_day": false,
       "reaction_date": "09-Nov-2026",
       "timing": "Intraday",
       "base_spot": 10320.5,
@@ -862,16 +872,16 @@
       "avg_dir_4q": 5.04,
       "avg_abs_8q": 4.1,
       "avg_dir_8q": 2.31,
-      "avg_abs_12q": 3.43,
-      "avg_dir_12q": 1.7,
-      "quarters_available": 10,
+      "avg_abs_12q": 3.41,
+      "avg_dir_12q": 1.84,
+      "quarters_available": 11,
       "consistency_5pct": 2,
       "consistency_5pct_all": 2,
       "consistency_label": "\u2b50 2/4 Qtrs \u22655%",
       "is_serial_mover": true,
       "strike_setup": {
         "strategy": "1-Strike OTM Strangle",
-        "pop_pct": 50,
+        "pop_pct": 55,
         "call_strike": 10500,
         "put_strike": 10000,
         "atm_strike": 10250,
@@ -944,40 +954,40 @@
           "verdict": "Expensive IV Crush Risk! IVP is high at 99% (IV 51.6%). IVBP (\u00b15.81%) is steep vs \u00b15.99% history."
         },
         "dte_optimizer": {
-          "dte_days": 30,
-          "dte_zone": "EARLY MONTH (30 DTE \u2014 High Time Value)",
-          "zone_tip": "20+ days left: ATM / tight OTM captures delta cleanly; far OTM lags due to slow gamma.",
+          "dte_days": 15,
+          "dte_zone": "MID MONTH (15 DTE \u2014 Balanced Gamma)",
+          "zone_tip": "10\u201319 days left: 1-Strike OTM balances lower cost with strong gamma acceleration.",
           "best_tier_name": "ATM (0% OTM)",
           "best_dist_pct": 0.0,
           "best_strikes_label": "10250 CE + 10250 PE",
-          "best_avg_roi_pct": -11.5,
+          "best_avg_roi_pct": -7.2,
           "tier_comparison": [
             {
               "name": "ATM (0% OTM)",
               "short": "ATM",
               "dist_pct": 0.0,
               "strikes_label": "10250 CE + 10250 PE",
-              "avg_roi_pct": -11.5,
-              "win_qtrs": 1,
-              "total_qtrs": 10
+              "avg_roi_pct": -7.2,
+              "win_qtrs": 2,
+              "total_qtrs": 11
             },
             {
               "name": "1-Strike OTM",
               "short": "1-OTM",
               "dist_pct": 2.4,
               "strikes_label": "10500 CE + 10000 PE",
-              "avg_roi_pct": -14.0,
-              "win_qtrs": 1,
-              "total_qtrs": 10
+              "avg_roi_pct": -9.3,
+              "win_qtrs": 2,
+              "total_qtrs": 11
             },
             {
               "name": "2-Strike OTM",
               "short": "2-OTM",
               "dist_pct": 4.8,
               "strikes_label": "10750 CE + 9750 PE",
-              "avg_roi_pct": -16.7,
-              "win_qtrs": 1,
-              "total_qtrs": 10
+              "avg_roi_pct": -11.6,
+              "win_qtrs": 2,
+              "total_qtrs": 11
             }
           ]
         },
@@ -1042,6 +1052,11 @@
           "quarter": "Q1 FY25",
           "pct": 0.01,
           "date": "03-Aug-2024"
+        },
+        {
+          "quarter": "Q4 FY24",
+          "pct": 3.22,
+          "date": "25-May-2024"
         }
       ]
     },
@@ -1050,6 +1065,8 @@
       "company_name": "INDIACEM (NSE F&O)",
       "quarter": "Q2 FY27",
       "result_date": "17-Oct-2026",
+      "est_next_result_date": "18-Jan-2027",
+      "is_live_result_day": false,
       "reaction_date": "21-Oct-2026",
       "timing": "T+1 Next Day",
       "base_spot": 294.35,
@@ -1152,21 +1169,21 @@
           "verdict": "Expensive IV Crush Risk! IVP is high at 99% (IV 66.9%). IVBP (\u00b17.54%) is steep vs \u00b17.28% history."
         },
         "dte_optimizer": {
-          "dte_days": 30,
-          "dte_zone": "EARLY MONTH (30 DTE \u2014 High Time Value)",
-          "zone_tip": "20+ days left: ATM / tight OTM captures delta cleanly; far OTM lags due to slow gamma.",
-          "best_tier_name": "ATM (0% OTM)",
-          "best_dist_pct": 0.0,
-          "best_strikes_label": "295 CE + 295 PE",
-          "best_avg_roi_pct": -11.4,
+          "dte_days": 8,
+          "dte_zone": "EXPIRY GAMMA ZONE (8 DTE \u2014 Explosive)",
+          "zone_tip": "Under 10 days left: OTM options are cheap & gamma explodes on 5%+ moves!",
+          "best_tier_name": "2-Strike OTM",
+          "best_dist_pct": 3.4,
+          "best_strikes_label": "305 CE + 285 PE",
+          "best_avg_roi_pct": 5.2,
           "tier_comparison": [
             {
               "name": "ATM (0% OTM)",
               "short": "ATM",
               "dist_pct": 0.0,
               "strikes_label": "295 CE + 295 PE",
-              "avg_roi_pct": -11.4,
-              "win_qtrs": 1,
+              "avg_roi_pct": 3.6,
+              "win_qtrs": 5,
               "total_qtrs": 10
             },
             {
@@ -1174,8 +1191,8 @@
               "short": "1-OTM",
               "dist_pct": 1.7,
               "strikes_label": "300 CE + 290 PE",
-              "avg_roi_pct": -12.7,
-              "win_qtrs": 1,
+              "avg_roi_pct": 4.4,
+              "win_qtrs": 5,
               "total_qtrs": 10
             },
             {
@@ -1183,8 +1200,8 @@
               "short": "2-OTM",
               "dist_pct": 3.4,
               "strikes_label": "305 CE + 285 PE",
-              "avg_roi_pct": -14.1,
-              "win_qtrs": 1,
+              "avg_roi_pct": 5.2,
+              "win_qtrs": 5,
               "total_qtrs": 10
             }
           ]
@@ -1258,6 +1275,8 @@
       "company_name": "DIXON (NSE F&O)",
       "quarter": "Q2 FY27",
       "result_date": "30-Oct-2026",
+      "est_next_result_date": "29-Jan-2027",
+      "is_live_result_day": false,
       "reaction_date": "02-Nov-2026",
       "timing": "T+1 Next Day",
       "base_spot": 11000.0,
@@ -1360,20 +1379,20 @@
           "verdict": "Expensive IV Crush Risk! IVP is high at 93% (IV 57.9%). IVBP (\u00b16.52%) is steep vs \u00b16.2% history."
         },
         "dte_optimizer": {
-          "dte_days": 30,
-          "dte_zone": "EARLY MONTH (30 DTE \u2014 High Time Value)",
+          "dte_days": 25,
+          "dte_zone": "EARLY MONTH (25 DTE \u2014 High Time Value)",
           "zone_tip": "20+ days left: ATM / tight OTM captures delta cleanly; far OTM lags due to slow gamma.",
           "best_tier_name": "ATM (0% OTM)",
           "best_dist_pct": 0.0,
           "best_strikes_label": "11000 CE + 11000 PE",
-          "best_avg_roi_pct": -8.0,
+          "best_avg_roi_pct": -6.1,
           "tier_comparison": [
             {
               "name": "ATM (0% OTM)",
               "short": "ATM",
               "dist_pct": 0.0,
               "strikes_label": "11000 CE + 11000 PE",
-              "avg_roi_pct": -8.0,
+              "avg_roi_pct": -6.1,
               "win_qtrs": 3,
               "total_qtrs": 10
             },
@@ -1382,7 +1401,7 @@
               "short": "1-OTM",
               "dist_pct": 2.3,
               "strikes_label": "11250 CE + 10750 PE",
-              "avg_roi_pct": -9.5,
+              "avg_roi_pct": -7.3,
               "win_qtrs": 3,
               "total_qtrs": 10
             },
@@ -1391,7 +1410,7 @@
               "short": "2-OTM",
               "dist_pct": 4.5,
               "strikes_label": "11500 CE + 10500 PE",
-              "avg_roi_pct": -11.2,
+              "avg_roi_pct": -8.8,
               "win_qtrs": 3,
               "total_qtrs": 10
             }
@@ -1466,6 +1485,8 @@
       "company_name": "BSOFT (NSE F&O)",
       "quarter": "Q2 FY27",
       "result_date": "28-Oct-2026",
+      "est_next_result_date": "27-Jan-2027",
+      "is_live_result_day": false,
       "reaction_date": "29-Oct-2026",
       "timing": "T+1 Next Day",
       "base_spot": 306.1,
@@ -1568,20 +1589,20 @@
           "verdict": "Expensive IV Crush Risk! IVP is high at 85% (IV 58.7%). IVBP (\u00b16.61%) is steep vs \u00b15.06% history."
         },
         "dte_optimizer": {
-          "dte_days": 30,
-          "dte_zone": "EARLY MONTH (30 DTE \u2014 High Time Value)",
+          "dte_days": 27,
+          "dte_zone": "EARLY MONTH (27 DTE \u2014 High Time Value)",
           "zone_tip": "20+ days left: ATM / tight OTM captures delta cleanly; far OTM lags due to slow gamma.",
           "best_tier_name": "ATM (0% OTM)",
           "best_dist_pct": 0.0,
           "best_strikes_label": "310 CE + 310 PE",
-          "best_avg_roi_pct": -14.7,
+          "best_avg_roi_pct": -14.3,
           "tier_comparison": [
             {
               "name": "ATM (0% OTM)",
               "short": "ATM",
               "dist_pct": 0.0,
               "strikes_label": "310 CE + 310 PE",
-              "avg_roi_pct": -14.7,
+              "avg_roi_pct": -14.3,
               "win_qtrs": 1,
               "total_qtrs": 10
             },
@@ -1590,7 +1611,7 @@
               "short": "1-OTM",
               "dist_pct": 3.3,
               "strikes_label": "320 CE + 300 PE",
-              "avg_roi_pct": -18.4,
+              "avg_roi_pct": -18.2,
               "win_qtrs": 1,
               "total_qtrs": 10
             },
@@ -1599,7 +1620,7 @@
               "short": "2-OTM",
               "dist_pct": 6.5,
               "strikes_label": "330 CE + 290 PE",
-              "avg_roi_pct": -22.8,
+              "avg_roi_pct": -22.7,
               "win_qtrs": 1,
               "total_qtrs": 10
             }
@@ -1674,6 +1695,8 @@
       "company_name": "RELIANCE (NSE F&O)",
       "quarter": "Q2 FY27",
       "result_date": "30-Oct-2026",
+      "est_next_result_date": "29-Jan-2027",
+      "is_live_result_day": false,
       "reaction_date": "02-Nov-2026",
       "timing": "T+1 Next Day",
       "base_spot": 1164.9,
@@ -1776,20 +1799,20 @@
           "verdict": "Expensive IV Crush Risk! IVP is high at 93% (IV 44.9%). IVBP (\u00b15.06%) is steep vs \u00b14.45% history."
         },
         "dte_optimizer": {
-          "dte_days": 30,
-          "dte_zone": "EARLY MONTH (30 DTE \u2014 High Time Value)",
+          "dte_days": 25,
+          "dte_zone": "EARLY MONTH (25 DTE \u2014 High Time Value)",
           "zone_tip": "20+ days left: ATM / tight OTM captures delta cleanly; far OTM lags due to slow gamma.",
           "best_tier_name": "ATM (0% OTM)",
           "best_dist_pct": 0.0,
           "best_strikes_label": "1160 CE + 1160 PE",
-          "best_avg_roi_pct": -9.2,
+          "best_avg_roi_pct": -7.9,
           "tier_comparison": [
             {
               "name": "ATM (0% OTM)",
               "short": "ATM",
               "dist_pct": 0.0,
               "strikes_label": "1160 CE + 1160 PE",
-              "avg_roi_pct": -9.2,
+              "avg_roi_pct": -7.9,
               "win_qtrs": 1,
               "total_qtrs": 9
             },
@@ -1798,7 +1821,7 @@
               "short": "1-OTM",
               "dist_pct": 1.7,
               "strikes_label": "1180 CE + 1140 PE",
-              "avg_roi_pct": -10.8,
+              "avg_roi_pct": -9.4,
               "win_qtrs": 1,
               "total_qtrs": 9
             },
@@ -1807,7 +1830,7 @@
               "short": "2-OTM",
               "dist_pct": 3.4,
               "strikes_label": "1200 CE + 1120 PE",
-              "avg_roi_pct": -12.5,
+              "avg_roi_pct": -11.0,
               "win_qtrs": 1,
               "total_qtrs": 9
             }
@@ -1877,6 +1900,8 @@
       "company_name": "LTTS (NSE F&O)",
       "quarter": "Q2 FY27",
       "result_date": "19-Oct-2026",
+      "est_next_result_date": "18-Jan-2027",
+      "is_live_result_day": false,
       "reaction_date": "21-Oct-2026",
       "timing": "T+1 Next Day",
       "base_spot": 3611.3,
@@ -1979,21 +2004,21 @@
           "verdict": "Expensive IV Crush Risk! IVP is high at 76% (IV 51.9%). IVBP (\u00b15.85%) is steep vs \u00b16.93% history."
         },
         "dte_optimizer": {
-          "dte_days": 30,
-          "dte_zone": "EARLY MONTH (30 DTE \u2014 High Time Value)",
-          "zone_tip": "20+ days left: ATM / tight OTM captures delta cleanly; far OTM lags due to slow gamma.",
-          "best_tier_name": "ATM (0% OTM)",
-          "best_dist_pct": 0.0,
-          "best_strikes_label": "3600 CE + 3600 PE",
-          "best_avg_roi_pct": -10.0,
+          "dte_days": 8,
+          "dte_zone": "EXPIRY GAMMA ZONE (8 DTE \u2014 Explosive)",
+          "zone_tip": "Under 10 days left: OTM options are cheap & gamma explodes on 5%+ moves!",
+          "best_tier_name": "2-Strike OTM",
+          "best_dist_pct": 5.5,
+          "best_strikes_label": "3800 CE + 3400 PE",
+          "best_avg_roi_pct": 17.7,
           "tier_comparison": [
             {
               "name": "ATM (0% OTM)",
               "short": "ATM",
               "dist_pct": 0.0,
               "strikes_label": "3600 CE + 3600 PE",
-              "avg_roi_pct": -10.0,
-              "win_qtrs": 2,
+              "avg_roi_pct": 7.9,
+              "win_qtrs": 4,
               "total_qtrs": 10
             },
             {
@@ -2001,8 +2026,8 @@
               "short": "1-OTM",
               "dist_pct": 2.8,
               "strikes_label": "3700 CE + 3500 PE",
-              "avg_roi_pct": -12.5,
-              "win_qtrs": 2,
+              "avg_roi_pct": 12.2,
+              "win_qtrs": 4,
               "total_qtrs": 10
             },
             {
@@ -2010,8 +2035,8 @@
               "short": "2-OTM",
               "dist_pct": 5.5,
               "strikes_label": "3800 CE + 3400 PE",
-              "avg_roi_pct": -15.3,
-              "win_qtrs": 2,
+              "avg_roi_pct": 17.7,
+              "win_qtrs": 4,
               "total_qtrs": 10
             }
           ]
@@ -2085,6 +2110,8 @@
       "company_name": "MARICO (NSE F&O)",
       "quarter": "Q2 FY27",
       "result_date": "02-Nov-2026",
+      "est_next_result_date": "01-Feb-2027",
+      "is_live_result_day": false,
       "reaction_date": "03-Nov-2026",
       "timing": "T+1 Next Day",
       "base_spot": 798.55,
@@ -2187,20 +2214,20 @@
           "verdict": "Expensive IV Crush Risk! IVP is high at 94% (IV 42.1%). IVBP (\u00b14.74%) is steep vs \u00b14.19% history."
         },
         "dte_optimizer": {
-          "dte_days": 30,
-          "dte_zone": "EARLY MONTH (30 DTE \u2014 High Time Value)",
+          "dte_days": 22,
+          "dte_zone": "EARLY MONTH (22 DTE \u2014 High Time Value)",
           "zone_tip": "20+ days left: ATM / tight OTM captures delta cleanly; far OTM lags due to slow gamma.",
           "best_tier_name": "ATM (0% OTM)",
           "best_dist_pct": 0.0,
           "best_strikes_label": "800 CE + 800 PE",
-          "best_avg_roi_pct": -10.8,
+          "best_avg_roi_pct": -9.0,
           "tier_comparison": [
             {
               "name": "ATM (0% OTM)",
               "short": "ATM",
               "dist_pct": 0.0,
               "strikes_label": "800 CE + 800 PE",
-              "avg_roi_pct": -10.8,
+              "avg_roi_pct": -9.0,
               "win_qtrs": 1,
               "total_qtrs": 8
             },
@@ -2209,7 +2236,7 @@
               "short": "1-OTM",
               "dist_pct": 2.5,
               "strikes_label": "820 CE + 780 PE",
-              "avg_roi_pct": -13.8,
+              "avg_roi_pct": -11.9,
               "win_qtrs": 1,
               "total_qtrs": 8
             },
@@ -2218,7 +2245,7 @@
               "short": "2-OTM",
               "dist_pct": 5.0,
               "strikes_label": "840 CE + 760 PE",
-              "avg_roi_pct": -17.0,
+              "avg_roi_pct": -15.0,
               "win_qtrs": 1,
               "total_qtrs": 8
             }
@@ -2283,6 +2310,8 @@
       "company_name": "ASTRAL (NSE F&O)",
       "quarter": "Q2 FY27",
       "result_date": "05-Nov-2026",
+      "est_next_result_date": "04-Feb-2027",
+      "is_live_result_day": false,
       "reaction_date": "06-Nov-2026",
       "timing": "T+1 Next Day",
       "base_spot": 1388.0,
@@ -2385,21 +2414,21 @@
           "verdict": "Cheap Options! IVP is 89% (IV 45.1% vs HV30 37.0%). 4Q realized swing (\u00b16.69%) beats IVBP (\u00b15.08%)."
         },
         "dte_optimizer": {
-          "dte_days": 30,
-          "dte_zone": "EARLY MONTH (30 DTE \u2014 High Time Value)",
-          "zone_tip": "20+ days left: ATM / tight OTM captures delta cleanly; far OTM lags due to slow gamma.",
+          "dte_days": 19,
+          "dte_zone": "MID MONTH (19 DTE \u2014 Balanced Gamma)",
+          "zone_tip": "10\u201319 days left: 1-Strike OTM balances lower cost with strong gamma acceleration.",
           "best_tier_name": "ATM (0% OTM)",
           "best_dist_pct": 0.0,
           "best_strikes_label": "1380 CE + 1380 PE",
-          "best_avg_roi_pct": -9.4,
+          "best_avg_roi_pct": -4.3,
           "tier_comparison": [
             {
               "name": "ATM (0% OTM)",
               "short": "ATM",
               "dist_pct": 0.0,
               "strikes_label": "1380 CE + 1380 PE",
-              "avg_roi_pct": -9.4,
-              "win_qtrs": 2,
+              "avg_roi_pct": -4.3,
+              "win_qtrs": 3,
               "total_qtrs": 10
             },
             {
@@ -2407,8 +2436,8 @@
               "short": "1-OTM",
               "dist_pct": 1.4,
               "strikes_label": "1400 CE + 1360 PE",
-              "avg_roi_pct": -10.8,
-              "win_qtrs": 2,
+              "avg_roi_pct": -5.1,
+              "win_qtrs": 3,
               "total_qtrs": 10
             },
             {
@@ -2416,8 +2445,8 @@
               "short": "2-OTM",
               "dist_pct": 2.9,
               "strikes_label": "1420 CE + 1340 PE",
-              "avg_roi_pct": -12.4,
-              "win_qtrs": 2,
+              "avg_roi_pct": -6.1,
+              "win_qtrs": 3,
               "total_qtrs": 10
             }
           ]
@@ -2491,6 +2520,8 @@
       "company_name": "GNFC (NSE F&O)",
       "quarter": "Q2 FY27",
       "result_date": "02-Nov-2026",
+      "est_next_result_date": "01-Feb-2027",
+      "is_live_result_day": false,
       "reaction_date": "03-Nov-2026",
       "timing": "T+1 Next Day",
       "base_spot": 511.0,
@@ -2593,21 +2624,21 @@
           "verdict": "Expensive IV Crush Risk! IVP is high at 83% (IV 48.6%). IVBP (\u00b15.48%) is steep vs \u00b14.34% history."
         },
         "dte_optimizer": {
-          "dte_days": 30,
-          "dte_zone": "EARLY MONTH (30 DTE \u2014 High Time Value)",
+          "dte_days": 22,
+          "dte_zone": "EARLY MONTH (22 DTE \u2014 High Time Value)",
           "zone_tip": "20+ days left: ATM / tight OTM captures delta cleanly; far OTM lags due to slow gamma.",
           "best_tier_name": "ATM (0% OTM)",
           "best_dist_pct": 0.0,
           "best_strikes_label": "510 CE + 510 PE",
-          "best_avg_roi_pct": -12.9,
+          "best_avg_roi_pct": -10.9,
           "tier_comparison": [
             {
               "name": "ATM (0% OTM)",
               "short": "ATM",
               "dist_pct": 0.0,
               "strikes_label": "510 CE + 510 PE",
-              "avg_roi_pct": -12.9,
-              "win_qtrs": 0,
+              "avg_roi_pct": -10.9,
+              "win_qtrs": 2,
               "total_qtrs": 10
             },
             {
@@ -2615,8 +2646,8 @@
               "short": "1-OTM",
               "dist_pct": 2.0,
               "strikes_label": "520 CE + 500 PE",
-              "avg_roi_pct": -15.3,
-              "win_qtrs": 0,
+              "avg_roi_pct": -13.3,
+              "win_qtrs": 2,
               "total_qtrs": 10
             },
             {
@@ -2624,8 +2655,8 @@
               "short": "2-OTM",
               "dist_pct": 3.9,
               "strikes_label": "530 CE + 490 PE",
-              "avg_roi_pct": -18.0,
-              "win_qtrs": 0,
+              "avg_roi_pct": -16.1,
+              "win_qtrs": 2,
               "total_qtrs": 10
             }
           ]
@@ -2699,6 +2730,8 @@
       "company_name": "SONACOMS (NSE F&O)",
       "quarter": "Q2 FY27",
       "result_date": "26-Oct-2026",
+      "est_next_result_date": "25-Jan-2027",
+      "is_live_result_day": false,
       "reaction_date": "27-Oct-2026",
       "timing": "T+1 Next Day",
       "base_spot": 781.9,
@@ -2801,21 +2834,21 @@
           "verdict": "Expensive IV Crush Risk! IVP is high at 75% (IV 43.6%). IVBP (\u00b14.91%) is steep vs \u00b15.35% history."
         },
         "dte_optimizer": {
-          "dte_days": 30,
-          "dte_zone": "EARLY MONTH (30 DTE \u2014 High Time Value)",
-          "zone_tip": "20+ days left: ATM / tight OTM captures delta cleanly; far OTM lags due to slow gamma.",
-          "best_tier_name": "ATM (0% OTM)",
-          "best_dist_pct": 0.0,
-          "best_strikes_label": "780 CE + 780 PE",
-          "best_avg_roi_pct": -3.0,
+          "dte_days": 1,
+          "dte_zone": "EXPIRY GAMMA ZONE (1 DTE \u2014 Explosive)",
+          "zone_tip": "Under 10 days left: OTM options are cheap & gamma explodes on 5%+ moves!",
+          "best_tier_name": "2-Strike OTM",
+          "best_dist_pct": 5.1,
+          "best_strikes_label": "820 CE + 740 PE",
+          "best_avg_roi_pct": 7441.2,
           "tier_comparison": [
             {
               "name": "ATM (0% OTM)",
               "short": "ATM",
               "dist_pct": 0.0,
               "strikes_label": "780 CE + 780 PE",
-              "avg_roi_pct": -3.0,
-              "win_qtrs": 3,
+              "avg_roi_pct": 175.2,
+              "win_qtrs": 6,
               "total_qtrs": 9
             },
             {
@@ -2823,8 +2856,8 @@
               "short": "1-OTM",
               "dist_pct": 2.6,
               "strikes_label": "800 CE + 760 PE",
-              "avg_roi_pct": -3.8,
-              "win_qtrs": 3,
+              "avg_roi_pct": 877.3,
+              "win_qtrs": 6,
               "total_qtrs": 9
             },
             {
@@ -2832,8 +2865,8 @@
               "short": "2-OTM",
               "dist_pct": 5.1,
               "strikes_label": "820 CE + 740 PE",
-              "avg_roi_pct": -4.4,
-              "win_qtrs": 3,
+              "avg_roi_pct": 7441.2,
+              "win_qtrs": 6,
               "total_qtrs": 9
             }
           ]
@@ -2902,6 +2935,8 @@
       "company_name": "TECHM (NSE F&O)",
       "quarter": "Q2 FY27",
       "result_date": "15-Oct-2026",
+      "est_next_result_date": "14-Jan-2027",
+      "is_live_result_day": false,
       "reaction_date": "16-Oct-2026",
       "timing": "T+1 Next Day",
       "base_spot": 1650.0,
@@ -3004,20 +3039,20 @@
           "verdict": "Expensive IV Crush Risk! IVP is high at 89% (IV 42.2%). IVBP (\u00b14.76%) is steep vs \u00b14.51% history."
         },
         "dte_optimizer": {
-          "dte_days": 30,
-          "dte_zone": "EARLY MONTH (30 DTE \u2014 High Time Value)",
-          "zone_tip": "20+ days left: ATM / tight OTM captures delta cleanly; far OTM lags due to slow gamma.",
+          "dte_days": 12,
+          "dte_zone": "MID MONTH (12 DTE \u2014 Balanced Gamma)",
+          "zone_tip": "10\u201319 days left: 1-Strike OTM balances lower cost with strong gamma acceleration.",
           "best_tier_name": "ATM (0% OTM)",
           "best_dist_pct": 0.0,
           "best_strikes_label": "1650 CE + 1650 PE",
-          "best_avg_roi_pct": -12.6,
+          "best_avg_roi_pct": -6.7,
           "tier_comparison": [
             {
               "name": "ATM (0% OTM)",
               "short": "ATM",
               "dist_pct": 0.0,
               "strikes_label": "1650 CE + 1650 PE",
-              "avg_roi_pct": -12.6,
+              "avg_roi_pct": -6.7,
               "win_qtrs": 1,
               "total_qtrs": 8
             },
@@ -3026,7 +3061,7 @@
               "short": "1-OTM",
               "dist_pct": 3.0,
               "strikes_label": "1700 CE + 1600 PE",
-              "avg_roi_pct": -16.8,
+              "avg_roi_pct": -10.4,
               "win_qtrs": 1,
               "total_qtrs": 8
             },
@@ -3035,7 +3070,7 @@
               "short": "2-OTM",
               "dist_pct": 6.1,
               "strikes_label": "1750 CE + 1550 PE",
-              "avg_roi_pct": -21.5,
+              "avg_roi_pct": -14.2,
               "win_qtrs": 1,
               "total_qtrs": 8
             }
@@ -3100,6 +3135,8 @@
       "company_name": "KEI (NSE F&O)",
       "quarter": "Q2 FY27",
       "result_date": "21-Oct-2026",
+      "est_next_result_date": "20-Jan-2027",
+      "is_live_result_day": false,
       "reaction_date": "22-Oct-2026",
       "timing": "T+1 Next Day",
       "base_spot": 4230.4,
@@ -3202,21 +3239,21 @@
           "verdict": "Expensive IV Crush Risk! IVP is high at 97% (IV 54.8%). IVBP (\u00b16.18%) is steep vs \u00b15.26% history."
         },
         "dte_optimizer": {
-          "dte_days": 30,
-          "dte_zone": "EARLY MONTH (30 DTE \u2014 High Time Value)",
-          "zone_tip": "20+ days left: ATM / tight OTM captures delta cleanly; far OTM lags due to slow gamma.",
-          "best_tier_name": "ATM (0% OTM)",
-          "best_dist_pct": 0.0,
-          "best_strikes_label": "4200 CE + 4200 PE",
-          "best_avg_roi_pct": -13.4,
+          "dte_days": 6,
+          "dte_zone": "EXPIRY GAMMA ZONE (6 DTE \u2014 Explosive)",
+          "zone_tip": "Under 10 days left: OTM options are cheap & gamma explodes on 5%+ moves!",
+          "best_tier_name": "2-Strike OTM",
+          "best_dist_pct": 4.7,
+          "best_strikes_label": "4400 CE + 4000 PE",
+          "best_avg_roi_pct": 10.7,
           "tier_comparison": [
             {
               "name": "ATM (0% OTM)",
               "short": "ATM",
               "dist_pct": 0.0,
               "strikes_label": "4200 CE + 4200 PE",
-              "avg_roi_pct": -13.4,
-              "win_qtrs": 1,
+              "avg_roi_pct": 5.6,
+              "win_qtrs": 4,
               "total_qtrs": 9
             },
             {
@@ -3224,8 +3261,8 @@
               "short": "1-OTM",
               "dist_pct": 2.4,
               "strikes_label": "4300 CE + 4100 PE",
-              "avg_roi_pct": -16.1,
-              "win_qtrs": 1,
+              "avg_roi_pct": 8.1,
+              "win_qtrs": 4,
               "total_qtrs": 9
             },
             {
@@ -3233,8 +3270,8 @@
               "short": "2-OTM",
               "dist_pct": 4.7,
               "strikes_label": "4400 CE + 4000 PE",
-              "avg_roi_pct": -19.1,
-              "win_qtrs": 1,
+              "avg_roi_pct": 10.7,
+              "win_qtrs": 3,
               "total_qtrs": 9
             }
           ]
@@ -3303,6 +3340,8 @@
       "company_name": "HCLTECH (NSE F&O)",
       "quarter": "Q2 FY27",
       "result_date": "12-Oct-2026",
+      "est_next_result_date": "11-Jan-2027",
+      "is_live_result_day": false,
       "reaction_date": "13-Oct-2026",
       "timing": "T+1 Next Day",
       "base_spot": 1223.0,
@@ -3405,21 +3444,21 @@
           "verdict": "Cheap Options! IVP is 68% (IV 35.4% vs HV30 29.0%). 4Q realized swing (\u00b15.96%) beats IVBP (\u00b13.99%)."
         },
         "dte_optimizer": {
-          "dte_days": 30,
-          "dte_zone": "EARLY MONTH (30 DTE \u2014 High Time Value)",
-          "zone_tip": "20+ days left: ATM / tight OTM captures delta cleanly; far OTM lags due to slow gamma.",
-          "best_tier_name": "ATM (0% OTM)",
-          "best_dist_pct": 0.0,
-          "best_strikes_label": "1220 CE + 1220 PE",
-          "best_avg_roi_pct": -1.2,
+          "dte_days": 15,
+          "dte_zone": "MID MONTH (15 DTE \u2014 Balanced Gamma)",
+          "zone_tip": "10\u201319 days left: 1-Strike OTM balances lower cost with strong gamma acceleration.",
+          "best_tier_name": "2-Strike OTM",
+          "best_dist_pct": 3.3,
+          "best_strikes_label": "1260 CE + 1180 PE",
+          "best_avg_roi_pct": 24.4,
           "tier_comparison": [
             {
               "name": "ATM (0% OTM)",
               "short": "ATM",
               "dist_pct": 0.0,
               "strikes_label": "1220 CE + 1220 PE",
-              "avg_roi_pct": -1.2,
-              "win_qtrs": 4,
+              "avg_roi_pct": 14.5,
+              "win_qtrs": 5,
               "total_qtrs": 11
             },
             {
@@ -3427,8 +3466,8 @@
               "short": "1-OTM",
               "dist_pct": 1.6,
               "strikes_label": "1240 CE + 1200 PE",
-              "avg_roi_pct": -1.5,
-              "win_qtrs": 4,
+              "avg_roi_pct": 19.1,
+              "win_qtrs": 5,
               "total_qtrs": 11
             },
             {
@@ -3436,8 +3475,8 @@
               "short": "2-OTM",
               "dist_pct": 3.3,
               "strikes_label": "1260 CE + 1180 PE",
-              "avg_roi_pct": -1.9,
-              "win_qtrs": 4,
+              "avg_roi_pct": 24.4,
+              "win_qtrs": 5,
               "total_qtrs": 11
             }
           ]
@@ -3516,6 +3555,8 @@
       "company_name": "NESTLEIND (NSE F&O)",
       "quarter": "Q2 FY27",
       "result_date": "15-Oct-2026",
+      "est_next_result_date": "14-Jan-2027",
+      "is_live_result_day": false,
       "reaction_date": "15-Oct-2026",
       "timing": "Intraday",
       "base_spot": 1383.2,
@@ -3618,21 +3659,21 @@
           "verdict": "Expensive IV Crush Risk! IVP is high at 99% (IV 47.8%). IVBP (\u00b15.39%) is steep vs \u00b15.34% history."
         },
         "dte_optimizer": {
-          "dte_days": 30,
-          "dte_zone": "EARLY MONTH (30 DTE \u2014 High Time Value)",
-          "zone_tip": "20+ days left: ATM / tight OTM captures delta cleanly; far OTM lags due to slow gamma.",
-          "best_tier_name": "ATM (0% OTM)",
-          "best_dist_pct": 0.0,
-          "best_strikes_label": "1380 CE + 1380 PE",
-          "best_avg_roi_pct": -9.7,
+          "dte_days": 12,
+          "dte_zone": "MID MONTH (12 DTE \u2014 Balanced Gamma)",
+          "zone_tip": "10\u201319 days left: 1-Strike OTM balances lower cost with strong gamma acceleration.",
+          "best_tier_name": "1-Strike OTM",
+          "best_dist_pct": 1.4,
+          "best_strikes_label": "1400 CE + 1360 PE",
+          "best_avg_roi_pct": 0.9,
           "tier_comparison": [
             {
               "name": "ATM (0% OTM)",
               "short": "ATM",
               "dist_pct": 0.0,
               "strikes_label": "1380 CE + 1380 PE",
-              "avg_roi_pct": -9.7,
-              "win_qtrs": 1,
+              "avg_roi_pct": 0.7,
+              "win_qtrs": 2,
               "total_qtrs": 6
             },
             {
@@ -3640,8 +3681,8 @@
               "short": "1-OTM",
               "dist_pct": 1.4,
               "strikes_label": "1400 CE + 1360 PE",
-              "avg_roi_pct": -11.0,
-              "win_qtrs": 1,
+              "avg_roi_pct": 0.9,
+              "win_qtrs": 2,
               "total_qtrs": 6
             },
             {
@@ -3649,8 +3690,8 @@
               "short": "2-OTM",
               "dist_pct": 2.9,
               "strikes_label": "1420 CE + 1340 PE",
-              "avg_roi_pct": -12.4,
-              "win_qtrs": 1,
+              "avg_roi_pct": 0.9,
+              "win_qtrs": 2,
               "total_qtrs": 6
             }
           ]
@@ -3704,6 +3745,8 @@
       "company_name": "ZEEL (NSE F&O)",
       "quarter": "Q2 FY27",
       "result_date": "30-Oct-2026",
+      "est_next_result_date": "29-Jan-2027",
+      "is_live_result_day": false,
       "reaction_date": "02-Nov-2026",
       "timing": "T+1 Next Day",
       "base_spot": 66.4,
@@ -3806,20 +3849,20 @@
           "verdict": "Expensive IV Crush Risk! IVP is high at 87% (IV 77.6%). IVBP (\u00b18.74%) is steep vs \u00b14.99% history."
         },
         "dte_optimizer": {
-          "dte_days": 30,
-          "dte_zone": "EARLY MONTH (30 DTE \u2014 High Time Value)",
+          "dte_days": 25,
+          "dte_zone": "EARLY MONTH (25 DTE \u2014 High Time Value)",
           "zone_tip": "20+ days left: ATM / tight OTM captures delta cleanly; far OTM lags due to slow gamma.",
           "best_tier_name": "ATM (0% OTM)",
           "best_dist_pct": 0.0,
           "best_strikes_label": "67 CE + 67 PE",
-          "best_avg_roi_pct": -17.5,
+          "best_avg_roi_pct": -17.2,
           "tier_comparison": [
             {
               "name": "ATM (0% OTM)",
               "short": "ATM",
               "dist_pct": 0.0,
               "strikes_label": "67 CE + 67 PE",
-              "avg_roi_pct": -17.5,
+              "avg_roi_pct": -17.2,
               "win_qtrs": 0,
               "total_qtrs": 6
             },
@@ -3828,7 +3871,7 @@
               "short": "1-OTM",
               "dist_pct": 3.8,
               "strikes_label": "69 CE + 64 PE",
-              "avg_roi_pct": -22.1,
+              "avg_roi_pct": -22.2,
               "win_qtrs": 0,
               "total_qtrs": 6
             },
@@ -3837,7 +3880,7 @@
               "short": "2-OTM",
               "dist_pct": 7.5,
               "strikes_label": "72 CE + 62 PE",
-              "avg_roi_pct": -26.1,
+              "avg_roi_pct": -26.5,
               "win_qtrs": 0,
               "total_qtrs": 6
             }
@@ -3892,6 +3935,8 @@
       "company_name": "KALYANKJIL (NSE F&O)",
       "quarter": "Q2 FY27",
       "result_date": "10-Nov-2026",
+      "est_next_result_date": "09-Feb-2027",
+      "is_live_result_day": false,
       "reaction_date": "12-Nov-2026",
       "timing": "T+1 Next Day",
       "base_spot": 663.75,
@@ -3994,21 +4039,21 @@
           "verdict": "Expensive IV Crush Risk! IVP is high at 86% (IV 66.2%). IVBP (\u00b17.46%) is steep vs \u00b17.27% history."
         },
         "dte_optimizer": {
-          "dte_days": 30,
-          "dte_zone": "EARLY MONTH (30 DTE \u2014 High Time Value)",
-          "zone_tip": "20+ days left: ATM / tight OTM captures delta cleanly; far OTM lags due to slow gamma.",
-          "best_tier_name": "ATM (0% OTM)",
-          "best_dist_pct": 0.0,
-          "best_strikes_label": "660 CE + 660 PE",
-          "best_avg_roi_pct": -7.8,
+          "dte_days": 14,
+          "dte_zone": "MID MONTH (14 DTE \u2014 Balanced Gamma)",
+          "zone_tip": "10\u201319 days left: 1-Strike OTM balances lower cost with strong gamma acceleration.",
+          "best_tier_name": "2-Strike OTM",
+          "best_dist_pct": 3.0,
+          "best_strikes_label": "680 CE + 640 PE",
+          "best_avg_roi_pct": 1.7,
           "tier_comparison": [
             {
               "name": "ATM (0% OTM)",
               "short": "ATM",
               "dist_pct": 0.0,
               "strikes_label": "660 CE + 660 PE",
-              "avg_roi_pct": -7.8,
-              "win_qtrs": 2,
+              "avg_roi_pct": 1.2,
+              "win_qtrs": 4,
               "total_qtrs": 10
             },
             {
@@ -4016,8 +4061,8 @@
               "short": "1-OTM",
               "dist_pct": 1.5,
               "strikes_label": "670 CE + 650 PE",
-              "avg_roi_pct": -8.6,
-              "win_qtrs": 2,
+              "avg_roi_pct": 1.4,
+              "win_qtrs": 4,
               "total_qtrs": 10
             },
             {
@@ -4025,8 +4070,8 @@
               "short": "2-OTM",
               "dist_pct": 3.0,
               "strikes_label": "680 CE + 640 PE",
-              "avg_roi_pct": -9.5,
-              "win_qtrs": 2,
+              "avg_roi_pct": 1.7,
+              "win_qtrs": 4,
               "total_qtrs": 10
             }
           ]
@@ -4100,6 +4145,8 @@
       "company_name": "RBLBANK (NSE F&O)",
       "quarter": "Q2 FY27",
       "result_date": "12-Oct-2026",
+      "est_next_result_date": "11-Jan-2027",
+      "is_live_result_day": false,
       "reaction_date": "13-Oct-2026",
       "timing": "T+1 Next Day",
       "base_spot": 417.7,
@@ -4202,20 +4249,20 @@
           "verdict": "Fair Volatility (IVP 63%). Options imply \u00b14.35% (IVBP) vs \u00b14.14% 4Q swing."
         },
         "dte_optimizer": {
-          "dte_days": 30,
-          "dte_zone": "EARLY MONTH (30 DTE \u2014 High Time Value)",
-          "zone_tip": "20+ days left: ATM / tight OTM captures delta cleanly; far OTM lags due to slow gamma.",
-          "best_tier_name": "ATM (0% OTM)",
-          "best_dist_pct": 0.0,
-          "best_strikes_label": "420 CE + 420 PE",
-          "best_avg_roi_pct": -7.5,
+          "dte_days": 15,
+          "dte_zone": "MID MONTH (15 DTE \u2014 Balanced Gamma)",
+          "zone_tip": "10\u201319 days left: 1-Strike OTM balances lower cost with strong gamma acceleration.",
+          "best_tier_name": "2-Strike OTM",
+          "best_dist_pct": 4.8,
+          "best_strikes_label": "440 CE + 400 PE",
+          "best_avg_roi_pct": 5.4,
           "tier_comparison": [
             {
               "name": "ATM (0% OTM)",
               "short": "ATM",
               "dist_pct": 0.0,
               "strikes_label": "420 CE + 420 PE",
-              "avg_roi_pct": -7.5,
+              "avg_roi_pct": 3.0,
               "win_qtrs": 3,
               "total_qtrs": 8
             },
@@ -4224,7 +4271,7 @@
               "short": "1-OTM",
               "dist_pct": 2.4,
               "strikes_label": "430 CE + 410 PE",
-              "avg_roi_pct": -9.8,
+              "avg_roi_pct": 4.2,
               "win_qtrs": 3,
               "total_qtrs": 8
             },
@@ -4233,8 +4280,8 @@
               "short": "2-OTM",
               "dist_pct": 4.8,
               "strikes_label": "440 CE + 400 PE",
-              "avg_roi_pct": -12.6,
-              "win_qtrs": 2,
+              "avg_roi_pct": 5.4,
+              "win_qtrs": 3,
               "total_qtrs": 8
             }
           ]
@@ -4298,6 +4345,8 @@
       "company_name": "ATUL (NSE F&O)",
       "quarter": "Q2 FY27",
       "result_date": "23-Oct-2026",
+      "est_next_result_date": "22-Jan-2027",
+      "is_live_result_day": false,
       "reaction_date": "23-Oct-2026",
       "timing": "Intraday",
       "base_spot": 5999.5,
@@ -4400,21 +4449,21 @@
           "verdict": "Expensive IV Crush Risk! IVP is high at 90% (IV 39.3%). IVBP (\u00b14.43%) is steep vs \u00b13.3% history."
         },
         "dte_optimizer": {
-          "dte_days": 30,
-          "dte_zone": "EARLY MONTH (30 DTE \u2014 High Time Value)",
-          "zone_tip": "20+ days left: ATM / tight OTM captures delta cleanly; far OTM lags due to slow gamma.",
-          "best_tier_name": "ATM (0% OTM)",
-          "best_dist_pct": 0.0,
-          "best_strikes_label": "6000 CE + 6000 PE",
-          "best_avg_roi_pct": -14.0,
+          "dte_days": 4,
+          "dte_zone": "EXPIRY GAMMA ZONE (4 DTE \u2014 Explosive)",
+          "zone_tip": "Under 10 days left: OTM options are cheap & gamma explodes on 5%+ moves!",
+          "best_tier_name": "2-Strike OTM",
+          "best_dist_pct": 3.3,
+          "best_strikes_label": "6200 CE + 5800 PE",
+          "best_avg_roi_pct": 21.0,
           "tier_comparison": [
             {
               "name": "ATM (0% OTM)",
               "short": "ATM",
               "dist_pct": 0.0,
               "strikes_label": "6000 CE + 6000 PE",
-              "avg_roi_pct": -14.0,
-              "win_qtrs": 0,
+              "avg_roi_pct": 8.4,
+              "win_qtrs": 4,
               "total_qtrs": 9
             },
             {
@@ -4422,8 +4471,8 @@
               "short": "1-OTM",
               "dist_pct": 1.7,
               "strikes_label": "6100 CE + 5900 PE",
-              "avg_roi_pct": -16.8,
-              "win_qtrs": 0,
+              "avg_roi_pct": 13.6,
+              "win_qtrs": 4,
               "total_qtrs": 9
             },
             {
@@ -4431,8 +4480,8 @@
               "short": "2-OTM",
               "dist_pct": 3.3,
               "strikes_label": "6200 CE + 5800 PE",
-              "avg_roi_pct": -19.8,
-              "win_qtrs": 0,
+              "avg_roi_pct": 21.0,
+              "win_qtrs": 4,
               "total_qtrs": 9
             }
           ]
@@ -4501,6 +4550,8 @@
       "company_name": "BALKRISIND (NSE F&O)",
       "quarter": "Q2 FY27",
       "result_date": "04-Nov-2026",
+      "est_next_result_date": "03-Feb-2027",
+      "is_live_result_day": false,
       "reaction_date": "05-Nov-2026",
       "timing": "T+1 Next Day",
       "base_spot": 2243.7,
@@ -4603,21 +4654,21 @@
           "verdict": "Cheap Options! IVP is 61% (IV 38.9% vs HV30 31.9%). 4Q realized swing (\u00b15.83%) beats IVBP (\u00b14.38%)."
         },
         "dte_optimizer": {
-          "dte_days": 30,
-          "dte_zone": "EARLY MONTH (30 DTE \u2014 High Time Value)",
+          "dte_days": 20,
+          "dte_zone": "EARLY MONTH (20 DTE \u2014 High Time Value)",
           "zone_tip": "20+ days left: ATM / tight OTM captures delta cleanly; far OTM lags due to slow gamma.",
-          "best_tier_name": "ATM (0% OTM)",
-          "best_dist_pct": 0.0,
-          "best_strikes_label": "2250 CE + 2250 PE",
-          "best_avg_roi_pct": -4.0,
+          "best_tier_name": "2-Strike OTM",
+          "best_dist_pct": 4.5,
+          "best_strikes_label": "2350 CE + 2150 PE",
+          "best_avg_roi_pct": 3.4,
           "tier_comparison": [
             {
               "name": "ATM (0% OTM)",
               "short": "ATM",
               "dist_pct": 0.0,
               "strikes_label": "2250 CE + 2250 PE",
-              "avg_roi_pct": -4.0,
-              "win_qtrs": 2,
+              "avg_roi_pct": 1.9,
+              "win_qtrs": 3,
               "total_qtrs": 7
             },
             {
@@ -4625,8 +4676,8 @@
               "short": "1-OTM",
               "dist_pct": 2.2,
               "strikes_label": "2300 CE + 2200 PE",
-              "avg_roi_pct": -5.1,
-              "win_qtrs": 2,
+              "avg_roi_pct": 2.6,
+              "win_qtrs": 3,
               "total_qtrs": 7
             },
             {
@@ -4634,8 +4685,8 @@
               "short": "2-OTM",
               "dist_pct": 4.5,
               "strikes_label": "2350 CE + 2150 PE",
-              "avg_roi_pct": -6.3,
-              "win_qtrs": 2,
+              "avg_roi_pct": 3.4,
+              "win_qtrs": 3,
               "total_qtrs": 7
             }
           ]
@@ -4694,6 +4745,8 @@
       "company_name": "POLICYBZR (NSE F&O)",
       "quarter": "Q2 FY27",
       "result_date": "30-Oct-2026",
+      "est_next_result_date": "29-Jan-2027",
+      "is_live_result_day": false,
       "reaction_date": "02-Nov-2026",
       "timing": "T+1 Next Day",
       "base_spot": 1000.1,
@@ -4796,20 +4849,20 @@
           "verdict": "Expensive IV Crush Risk! IVP is high at 91% (IV 61.5%). IVBP (\u00b16.93%) is steep vs \u00b13.93% history."
         },
         "dte_optimizer": {
-          "dte_days": 30,
-          "dte_zone": "EARLY MONTH (30 DTE \u2014 High Time Value)",
+          "dte_days": 25,
+          "dte_zone": "EARLY MONTH (25 DTE \u2014 High Time Value)",
           "zone_tip": "20+ days left: ATM / tight OTM captures delta cleanly; far OTM lags due to slow gamma.",
           "best_tier_name": "ATM (0% OTM)",
           "best_dist_pct": 0.0,
           "best_strikes_label": "1000 CE + 1000 PE",
-          "best_avg_roi_pct": -15.9,
+          "best_avg_roi_pct": -15.3,
           "tier_comparison": [
             {
               "name": "ATM (0% OTM)",
               "short": "ATM",
               "dist_pct": 0.0,
               "strikes_label": "1000 CE + 1000 PE",
-              "avg_roi_pct": -15.9,
+              "avg_roi_pct": -15.3,
               "win_qtrs": 0,
               "total_qtrs": 8
             },
@@ -4818,7 +4871,7 @@
               "short": "1-OTM",
               "dist_pct": 2.0,
               "strikes_label": "1020 CE + 980 PE",
-              "avg_roi_pct": -18.2,
+              "avg_roi_pct": -17.9,
               "win_qtrs": 0,
               "total_qtrs": 8
             },
@@ -4827,7 +4880,7 @@
               "short": "2-OTM",
               "dist_pct": 4.0,
               "strikes_label": "1040 CE + 960 PE",
-              "avg_roi_pct": -20.8,
+              "avg_roi_pct": -20.6,
               "win_qtrs": 0,
               "total_qtrs": 8
             }
@@ -4892,6 +4945,8 @@
       "company_name": "AUBANK (NSE F&O)",
       "quarter": "Q2 FY27",
       "result_date": "24-Oct-2026",
+      "est_next_result_date": "25-Jan-2027",
+      "is_live_result_day": false,
       "reaction_date": "26-Oct-2026",
       "timing": "Intraday",
       "base_spot": 932.9,
@@ -4994,21 +5049,21 @@
           "verdict": "Expensive IV Crush Risk! IVP is high at 87% (IV 45.0%). IVBP (\u00b15.07%) is steep vs \u00b13.55% history."
         },
         "dte_optimizer": {
-          "dte_days": 30,
-          "dte_zone": "EARLY MONTH (30 DTE \u2014 High Time Value)",
-          "zone_tip": "20+ days left: ATM / tight OTM captures delta cleanly; far OTM lags due to slow gamma.",
-          "best_tier_name": "ATM (0% OTM)",
-          "best_dist_pct": 0.0,
-          "best_strikes_label": "940 CE + 940 PE",
-          "best_avg_roi_pct": -6.9,
+          "dte_days": 1,
+          "dte_zone": "EXPIRY GAMMA ZONE (1 DTE \u2014 Explosive)",
+          "zone_tip": "Under 10 days left: OTM options are cheap & gamma explodes on 5%+ moves!",
+          "best_tier_name": "2-Strike OTM",
+          "best_dist_pct": 4.3,
+          "best_strikes_label": "980 CE + 900 PE",
+          "best_avg_roi_pct": 2055.2,
           "tier_comparison": [
             {
               "name": "ATM (0% OTM)",
               "short": "ATM",
               "dist_pct": 0.0,
               "strikes_label": "940 CE + 940 PE",
-              "avg_roi_pct": -6.9,
-              "win_qtrs": 2,
+              "avg_roi_pct": 163.1,
+              "win_qtrs": 6,
               "total_qtrs": 7
             },
             {
@@ -5016,8 +5071,8 @@
               "short": "1-OTM",
               "dist_pct": 2.1,
               "strikes_label": "960 CE + 920 PE",
-              "avg_roi_pct": -8.5,
-              "win_qtrs": 2,
+              "avg_roi_pct": 512.2,
+              "win_qtrs": 6,
               "total_qtrs": 7
             },
             {
@@ -5025,8 +5080,8 @@
               "short": "2-OTM",
               "dist_pct": 4.3,
               "strikes_label": "980 CE + 900 PE",
-              "avg_roi_pct": -10.2,
-              "win_qtrs": 2,
+              "avg_roi_pct": 2055.2,
+              "win_qtrs": 6,
               "total_qtrs": 7
             }
           ]
@@ -5085,6 +5140,8 @@
       "company_name": "TATACONSUM (NSE F&O)",
       "quarter": "Q2 FY27",
       "result_date": "26-Oct-2026",
+      "est_next_result_date": "25-Jan-2027",
+      "is_live_result_day": false,
       "reaction_date": "27-Oct-2026",
       "timing": "T+1 Next Day",
       "base_spot": 936.5,
@@ -5187,21 +5244,21 @@
           "verdict": "Expensive IV Crush Risk! IVP is high at 99% (IV 40.3%). IVBP (\u00b14.54%) is steep vs \u00b14.89% history."
         },
         "dte_optimizer": {
-          "dte_days": 30,
-          "dte_zone": "EARLY MONTH (30 DTE \u2014 High Time Value)",
-          "zone_tip": "20+ days left: ATM / tight OTM captures delta cleanly; far OTM lags due to slow gamma.",
-          "best_tier_name": "ATM (0% OTM)",
-          "best_dist_pct": 0.0,
-          "best_strikes_label": "940 CE + 940 PE",
-          "best_avg_roi_pct": -8.7,
+          "dte_days": 1,
+          "dte_zone": "EXPIRY GAMMA ZONE (1 DTE \u2014 Explosive)",
+          "zone_tip": "Under 10 days left: OTM options are cheap & gamma explodes on 5%+ moves!",
+          "best_tier_name": "2-Strike OTM",
+          "best_dist_pct": 4.3,
+          "best_strikes_label": "980 CE + 900 PE",
+          "best_avg_roi_pct": 2786.6,
           "tier_comparison": [
             {
               "name": "ATM (0% OTM)",
               "short": "ATM",
               "dist_pct": 0.0,
               "strikes_label": "940 CE + 940 PE",
-              "avg_roi_pct": -8.7,
-              "win_qtrs": 2,
+              "avg_roi_pct": 117.0,
+              "win_qtrs": 6,
               "total_qtrs": 10
             },
             {
@@ -5209,8 +5266,8 @@
               "short": "1-OTM",
               "dist_pct": 2.1,
               "strikes_label": "960 CE + 920 PE",
-              "avg_roi_pct": -10.9,
-              "win_qtrs": 2,
+              "avg_roi_pct": 471.2,
+              "win_qtrs": 6,
               "total_qtrs": 10
             },
             {
@@ -5218,8 +5275,8 @@
               "short": "2-OTM",
               "dist_pct": 4.3,
               "strikes_label": "980 CE + 900 PE",
-              "avg_roi_pct": -13.2,
-              "win_qtrs": 2,
+              "avg_roi_pct": 2786.6,
+              "win_qtrs": 6,
               "total_qtrs": 10
             }
           ]
@@ -5293,6 +5350,8 @@
       "company_name": "DRREDDY (NSE F&O)",
       "quarter": "Q2 FY27",
       "result_date": "23-Oct-2026",
+      "est_next_result_date": "22-Jan-2027",
+      "is_live_result_day": false,
       "reaction_date": "26-Oct-2026",
       "timing": "T+1 Next Day",
       "base_spot": 1229.5,
@@ -5395,21 +5454,21 @@
           "verdict": "Fair Volatility (IVP 63%). Options imply \u00b13.13% (IVBP) vs \u00b13.4% 4Q swing."
         },
         "dte_optimizer": {
-          "dte_days": 30,
-          "dte_zone": "EARLY MONTH (30 DTE \u2014 High Time Value)",
-          "zone_tip": "20+ days left: ATM / tight OTM captures delta cleanly; far OTM lags due to slow gamma.",
-          "best_tier_name": "ATM (0% OTM)",
-          "best_dist_pct": 0.0,
-          "best_strikes_label": "1220 CE + 1220 PE",
-          "best_avg_roi_pct": -3.2,
+          "dte_days": 4,
+          "dte_zone": "EXPIRY GAMMA ZONE (4 DTE \u2014 Explosive)",
+          "zone_tip": "Under 10 days left: OTM options are cheap & gamma explodes on 5%+ moves!",
+          "best_tier_name": "2-Strike OTM",
+          "best_dist_pct": 3.3,
+          "best_strikes_label": "1260 CE + 1180 PE",
+          "best_avg_roi_pct": 205.3,
           "tier_comparison": [
             {
               "name": "ATM (0% OTM)",
               "short": "ATM",
               "dist_pct": 0.0,
               "strikes_label": "1220 CE + 1220 PE",
-              "avg_roi_pct": -3.2,
-              "win_qtrs": 3,
+              "avg_roi_pct": 54.3,
+              "win_qtrs": 5,
               "total_qtrs": 8
             },
             {
@@ -5417,8 +5476,8 @@
               "short": "1-OTM",
               "dist_pct": 1.6,
               "strikes_label": "1240 CE + 1200 PE",
-              "avg_roi_pct": -4.1,
-              "win_qtrs": 3,
+              "avg_roi_pct": 106.2,
+              "win_qtrs": 5,
               "total_qtrs": 8
             },
             {
@@ -5426,8 +5485,8 @@
               "short": "2-OTM",
               "dist_pct": 3.3,
               "strikes_label": "1260 CE + 1180 PE",
-              "avg_roi_pct": -5.1,
-              "win_qtrs": 3,
+              "avg_roi_pct": 205.3,
+              "win_qtrs": 5,
               "total_qtrs": 8
             }
           ]
@@ -5491,6 +5550,8 @@
       "company_name": "ABFRL (NSE F&O)",
       "quarter": "Q2 FY27",
       "result_date": "05-Nov-2026",
+      "est_next_result_date": "04-Feb-2027",
+      "is_live_result_day": false,
       "reaction_date": "06-Nov-2026",
       "timing": "T+1 Next Day",
       "base_spot": 41.78,
@@ -5593,21 +5654,21 @@
           "verdict": "Expensive IV Crush Risk! IVP is high at 83% (IV 49.8%). IVBP (\u00b15.61%) is steep vs \u00b14.29% history."
         },
         "dte_optimizer": {
-          "dte_days": 30,
-          "dte_zone": "EARLY MONTH (30 DTE \u2014 High Time Value)",
-          "zone_tip": "20+ days left: ATM / tight OTM captures delta cleanly; far OTM lags due to slow gamma.",
+          "dte_days": 19,
+          "dte_zone": "MID MONTH (19 DTE \u2014 Balanced Gamma)",
+          "zone_tip": "10\u201319 days left: 1-Strike OTM balances lower cost with strong gamma acceleration.",
           "best_tier_name": "ATM (0% OTM)",
           "best_dist_pct": 0.0,
           "best_strikes_label": "42 CE + 42 PE",
-          "best_avg_roi_pct": -15.4,
+          "best_avg_roi_pct": -12.9,
           "tier_comparison": [
             {
               "name": "ATM (0% OTM)",
               "short": "ATM",
               "dist_pct": 0.0,
               "strikes_label": "42 CE + 42 PE",
-              "avg_roi_pct": -15.4,
-              "win_qtrs": 0,
+              "avg_roi_pct": -12.9,
+              "win_qtrs": 1,
               "total_qtrs": 9
             },
             {
@@ -5615,8 +5676,8 @@
               "short": "1-OTM",
               "dist_pct": 2.4,
               "strikes_label": "43 CE + 41 PE",
-              "avg_roi_pct": -18.9,
-              "win_qtrs": 0,
+              "avg_roi_pct": -16.6,
+              "win_qtrs": 1,
               "total_qtrs": 9
             },
             {
@@ -5624,8 +5685,8 @@
               "short": "2-OTM",
               "dist_pct": 4.8,
               "strikes_label": "44 CE + 40 PE",
-              "avg_roi_pct": -22.9,
-              "win_qtrs": 0,
+              "avg_roi_pct": -21.2,
+              "win_qtrs": 1,
               "total_qtrs": 9
             }
           ]
@@ -5694,6 +5755,8 @@
       "company_name": "DALBHARAT (NSE F&O)",
       "quarter": "Q2 FY27",
       "result_date": "26-Oct-2026",
+      "est_next_result_date": "25-Jan-2027",
+      "is_live_result_day": false,
       "reaction_date": "27-Oct-2026",
       "timing": "T+1 Next Day",
       "base_spot": 1625.8,
@@ -5796,21 +5859,21 @@
           "verdict": "Expensive IV Crush Risk! IVP is high at 97% (IV 54.8%). IVBP (\u00b16.18%) is steep vs \u00b13.39% history."
         },
         "dte_optimizer": {
-          "dte_days": 30,
-          "dte_zone": "EARLY MONTH (30 DTE \u2014 High Time Value)",
-          "zone_tip": "20+ days left: ATM / tight OTM captures delta cleanly; far OTM lags due to slow gamma.",
-          "best_tier_name": "ATM (0% OTM)",
-          "best_dist_pct": 0.0,
-          "best_strikes_label": "1650 CE + 1650 PE",
-          "best_avg_roi_pct": -16.2,
+          "dte_days": 1,
+          "dte_zone": "EXPIRY GAMMA ZONE (1 DTE \u2014 Explosive)",
+          "zone_tip": "Under 10 days left: OTM options are cheap & gamma explodes on 5%+ moves!",
+          "best_tier_name": "2-Strike OTM",
+          "best_dist_pct": 6.2,
+          "best_strikes_label": "1750 CE + 1550 PE",
+          "best_avg_roi_pct": 429.9,
           "tier_comparison": [
             {
               "name": "ATM (0% OTM)",
               "short": "ATM",
               "dist_pct": 0.0,
               "strikes_label": "1650 CE + 1650 PE",
-              "avg_roi_pct": -16.2,
-              "win_qtrs": 0,
+              "avg_roi_pct": 41.1,
+              "win_qtrs": 5,
               "total_qtrs": 7
             },
             {
@@ -5818,8 +5881,8 @@
               "short": "1-OTM",
               "dist_pct": 3.1,
               "strikes_label": "1700 CE + 1600 PE",
-              "avg_roi_pct": -20.5,
-              "win_qtrs": 0,
+              "avg_roi_pct": 124.9,
+              "win_qtrs": 5,
               "total_qtrs": 7
             },
             {
@@ -5827,8 +5890,8 @@
               "short": "2-OTM",
               "dist_pct": 6.2,
               "strikes_label": "1750 CE + 1550 PE",
-              "avg_roi_pct": -25.4,
-              "win_qtrs": 0,
+              "avg_roi_pct": 429.9,
+              "win_qtrs": 2,
               "total_qtrs": 7
             }
           ]
@@ -5887,6 +5950,8 @@
       "company_name": "EXIDEIND (NSE F&O)",
       "quarter": "Q2 FY27",
       "result_date": "04-Nov-2026",
+      "est_next_result_date": "03-Feb-2027",
+      "is_live_result_day": false,
       "reaction_date": "04-Nov-2026",
       "timing": "Intraday",
       "base_spot": 346.25,
@@ -5989,20 +6054,20 @@
           "verdict": "Expensive IV Crush Risk! IVP is high at 99% (IV 57.7%). IVBP (\u00b16.5%) is steep vs \u00b12.74% history."
         },
         "dte_optimizer": {
-          "dte_days": 30,
-          "dte_zone": "EARLY MONTH (30 DTE \u2014 High Time Value)",
+          "dte_days": 20,
+          "dte_zone": "EARLY MONTH (20 DTE \u2014 High Time Value)",
           "zone_tip": "20+ days left: ATM / tight OTM captures delta cleanly; far OTM lags due to slow gamma.",
           "best_tier_name": "ATM (0% OTM)",
           "best_dist_pct": 0.0,
           "best_strikes_label": "350 CE + 350 PE",
-          "best_avg_roi_pct": -17.7,
+          "best_avg_roi_pct": -17.8,
           "tier_comparison": [
             {
               "name": "ATM (0% OTM)",
               "short": "ATM",
               "dist_pct": 0.0,
               "strikes_label": "350 CE + 350 PE",
-              "avg_roi_pct": -17.7,
+              "avg_roi_pct": -17.8,
               "win_qtrs": 0,
               "total_qtrs": 10
             },
@@ -6011,7 +6076,7 @@
               "short": "1-OTM",
               "dist_pct": 2.9,
               "strikes_label": "360 CE + 340 PE",
-              "avg_roi_pct": -21.7,
+              "avg_roi_pct": -22.9,
               "win_qtrs": 0,
               "total_qtrs": 10
             },
@@ -6020,7 +6085,7 @@
               "short": "2-OTM",
               "dist_pct": 5.8,
               "strikes_label": "370 CE + 330 PE",
-              "avg_roi_pct": -26.2,
+              "avg_roi_pct": -28.6,
               "win_qtrs": 0,
               "total_qtrs": 10
             }
@@ -6095,6 +6160,8 @@
       "company_name": "TATACOMM (NSE F&O)",
       "quarter": "Q2 FY27",
       "result_date": "15-Oct-2026",
+      "est_next_result_date": "14-Jan-2027",
+      "is_live_result_day": false,
       "reaction_date": "15-Oct-2026",
       "timing": "Intraday",
       "base_spot": 1658.9,
@@ -6197,21 +6264,21 @@
           "verdict": "Expensive IV Crush Risk! IVP is high at 76% (IV 41.8%). IVBP (\u00b14.71%) is steep vs \u00b14.66% history."
         },
         "dte_optimizer": {
-          "dte_days": 30,
-          "dte_zone": "EARLY MONTH (30 DTE \u2014 High Time Value)",
-          "zone_tip": "20+ days left: ATM / tight OTM captures delta cleanly; far OTM lags due to slow gamma.",
+          "dte_days": 12,
+          "dte_zone": "MID MONTH (12 DTE \u2014 Balanced Gamma)",
+          "zone_tip": "10\u201319 days left: 1-Strike OTM balances lower cost with strong gamma acceleration.",
           "best_tier_name": "ATM (0% OTM)",
           "best_dist_pct": 0.0,
           "best_strikes_label": "1650 CE + 1650 PE",
-          "best_avg_roi_pct": -12.3,
+          "best_avg_roi_pct": -5.3,
           "tier_comparison": [
             {
               "name": "ATM (0% OTM)",
               "short": "ATM",
               "dist_pct": 0.0,
               "strikes_label": "1650 CE + 1650 PE",
-              "avg_roi_pct": -12.3,
-              "win_qtrs": 1,
+              "avg_roi_pct": -5.3,
+              "win_qtrs": 3,
               "total_qtrs": 9
             },
             {
@@ -6219,8 +6286,8 @@
               "short": "1-OTM",
               "dist_pct": 3.0,
               "strikes_label": "1700 CE + 1600 PE",
-              "avg_roi_pct": -16.5,
-              "win_qtrs": 1,
+              "avg_roi_pct": -8.5,
+              "win_qtrs": 2,
               "total_qtrs": 9
             },
             {
@@ -6228,8 +6295,8 @@
               "short": "2-OTM",
               "dist_pct": 6.0,
               "strikes_label": "1750 CE + 1550 PE",
-              "avg_roi_pct": -21.4,
-              "win_qtrs": 1,
+              "avg_roi_pct": -12.8,
+              "win_qtrs": 2,
               "total_qtrs": 9
             }
           ]
@@ -6298,6 +6365,8 @@
       "company_name": "ESCORTS (NSE F&O)",
       "quarter": "Q2 FY27",
       "result_date": "02-Nov-2026",
+      "est_next_result_date": "01-Feb-2027",
+      "is_live_result_day": false,
       "reaction_date": "02-Nov-2026",
       "timing": "Intraday",
       "base_spot": 2576.4,
@@ -6400,21 +6469,21 @@
           "verdict": "Expensive IV Crush Risk! IVP is high at 73% (IV 38.7%). IVBP (\u00b14.36%) is steep vs \u00b12.41% history."
         },
         "dte_optimizer": {
-          "dte_days": 30,
-          "dte_zone": "EARLY MONTH (30 DTE \u2014 High Time Value)",
+          "dte_days": 22,
+          "dte_zone": "EARLY MONTH (22 DTE \u2014 High Time Value)",
           "zone_tip": "20+ days left: ATM / tight OTM captures delta cleanly; far OTM lags due to slow gamma.",
           "best_tier_name": "ATM (0% OTM)",
           "best_dist_pct": 0.0,
           "best_strikes_label": "2600 CE + 2600 PE",
-          "best_avg_roi_pct": -16.2,
+          "best_avg_roi_pct": -15.4,
           "tier_comparison": [
             {
               "name": "ATM (0% OTM)",
               "short": "ATM",
               "dist_pct": 0.0,
               "strikes_label": "2600 CE + 2600 PE",
-              "avg_roi_pct": -16.2,
-              "win_qtrs": 0,
+              "avg_roi_pct": -15.4,
+              "win_qtrs": 1,
               "total_qtrs": 7
             },
             {
@@ -6422,8 +6491,8 @@
               "short": "1-OTM",
               "dist_pct": 1.9,
               "strikes_label": "2650 CE + 2550 PE",
-              "avg_roi_pct": -20.0,
-              "win_qtrs": 0,
+              "avg_roi_pct": -19.6,
+              "win_qtrs": 1,
               "total_qtrs": 7
             },
             {
@@ -6431,8 +6500,8 @@
               "short": "2-OTM",
               "dist_pct": 3.9,
               "strikes_label": "2700 CE + 2500 PE",
-              "avg_roi_pct": -24.3,
-              "win_qtrs": 0,
+              "avg_roi_pct": -24.4,
+              "win_qtrs": 1,
               "total_qtrs": 7
             }
           ]
@@ -6491,6 +6560,8 @@
       "company_name": "WIPRO (NSE F&O)",
       "quarter": "Q2 FY27",
       "result_date": "15-Oct-2026",
+      "est_next_result_date": "14-Jan-2027",
+      "is_live_result_day": false,
       "reaction_date": "16-Oct-2026",
       "timing": "T+1 Next Day",
       "base_spot": 174.05,
@@ -6593,21 +6664,21 @@
           "verdict": "Expensive IV Crush Risk! IVP is high at 83% (IV 39.9%). IVBP (\u00b14.5%) is steep vs \u00b14.45% history."
         },
         "dte_optimizer": {
-          "dte_days": 30,
-          "dte_zone": "EARLY MONTH (30 DTE \u2014 High Time Value)",
-          "zone_tip": "20+ days left: ATM / tight OTM captures delta cleanly; far OTM lags due to slow gamma.",
-          "best_tier_name": "ATM (0% OTM)",
-          "best_dist_pct": 0.0,
-          "best_strikes_label": "175 CE + 175 PE",
-          "best_avg_roi_pct": -8.1,
+          "dte_days": 12,
+          "dte_zone": "MID MONTH (12 DTE \u2014 Balanced Gamma)",
+          "zone_tip": "10\u201319 days left: 1-Strike OTM balances lower cost with strong gamma acceleration.",
+          "best_tier_name": "2-Strike OTM",
+          "best_dist_pct": 5.7,
+          "best_strikes_label": "185 CE + 165 PE",
+          "best_avg_roi_pct": 13.1,
           "tier_comparison": [
             {
               "name": "ATM (0% OTM)",
               "short": "ATM",
               "dist_pct": 0.0,
               "strikes_label": "175 CE + 175 PE",
-              "avg_roi_pct": -8.1,
-              "win_qtrs": 2,
+              "avg_roi_pct": 6.7,
+              "win_qtrs": 5,
               "total_qtrs": 8
             },
             {
@@ -6615,8 +6686,8 @@
               "short": "1-OTM",
               "dist_pct": 2.9,
               "strikes_label": "180 CE + 170 PE",
-              "avg_roi_pct": -11.0,
-              "win_qtrs": 2,
+              "avg_roi_pct": 10.1,
+              "win_qtrs": 5,
               "total_qtrs": 8
             },
             {
@@ -6624,8 +6695,8 @@
               "short": "2-OTM",
               "dist_pct": 5.7,
               "strikes_label": "185 CE + 165 PE",
-              "avg_roi_pct": -14.7,
-              "win_qtrs": 2,
+              "avg_roi_pct": 13.1,
+              "win_qtrs": 4,
               "total_qtrs": 8
             }
           ]
@@ -6689,6 +6760,8 @@
       "company_name": "DELHIVERY (NSE F&O)",
       "quarter": "Q2 FY27",
       "result_date": "30-Oct-2026",
+      "est_next_result_date": "29-Jan-2027",
+      "is_live_result_day": false,
       "reaction_date": "02-Nov-2026",
       "timing": "T+1 Next Day",
       "base_spot": 386.0,
@@ -6791,20 +6864,20 @@
           "verdict": "Expensive IV Crush Risk! IVP is high at 90% (IV 41.7%). IVBP (\u00b14.7%) is steep vs \u00b12.12% history."
         },
         "dte_optimizer": {
-          "dte_days": 30,
-          "dte_zone": "EARLY MONTH (30 DTE \u2014 High Time Value)",
+          "dte_days": 25,
+          "dte_zone": "EARLY MONTH (25 DTE \u2014 High Time Value)",
           "zone_tip": "20+ days left: ATM / tight OTM captures delta cleanly; far OTM lags due to slow gamma.",
           "best_tier_name": "ATM (0% OTM)",
           "best_dist_pct": 0.0,
           "best_strikes_label": "390 CE + 390 PE",
-          "best_avg_roi_pct": -10.1,
+          "best_avg_roi_pct": -8.7,
           "tier_comparison": [
             {
               "name": "ATM (0% OTM)",
               "short": "ATM",
               "dist_pct": 0.0,
               "strikes_label": "390 CE + 390 PE",
-              "avg_roi_pct": -10.1,
+              "avg_roi_pct": -8.7,
               "win_qtrs": 2,
               "total_qtrs": 10
             },
@@ -6813,7 +6886,7 @@
               "short": "1-OTM",
               "dist_pct": 2.6,
               "strikes_label": "400 CE + 380 PE",
-              "avg_roi_pct": -13.0,
+              "avg_roi_pct": -11.5,
               "win_qtrs": 2,
               "total_qtrs": 10
             },
@@ -6822,7 +6895,7 @@
               "short": "2-OTM",
               "dist_pct": 5.2,
               "strikes_label": "410 CE + 370 PE",
-              "avg_roi_pct": -16.3,
+              "avg_roi_pct": -14.7,
               "win_qtrs": 2,
               "total_qtrs": 10
             }
@@ -6897,6 +6970,8 @@
       "company_name": "HUDCO (NSE F&O)",
       "quarter": "Q2 FY27",
       "result_date": "04-Nov-2026",
+      "est_next_result_date": "03-Feb-2027",
+      "is_live_result_day": false,
       "reaction_date": "04-Nov-2026",
       "timing": "Intraday",
       "base_spot": 144.62,
@@ -6999,20 +7074,20 @@
           "verdict": "Expensive IV Crush Risk! IVP is high at 88% (IV 46.1%). IVBP (\u00b15.19%) is steep vs \u00b14.26% history."
         },
         "dte_optimizer": {
-          "dte_days": 30,
-          "dte_zone": "EARLY MONTH (30 DTE \u2014 High Time Value)",
+          "dte_days": 20,
+          "dte_zone": "EARLY MONTH (20 DTE \u2014 High Time Value)",
           "zone_tip": "20+ days left: ATM / tight OTM captures delta cleanly; far OTM lags due to slow gamma.",
           "best_tier_name": "ATM (0% OTM)",
           "best_dist_pct": 0.0,
           "best_strikes_label": "145 CE + 145 PE",
-          "best_avg_roi_pct": -12.9,
+          "best_avg_roi_pct": -10.7,
           "tier_comparison": [
             {
               "name": "ATM (0% OTM)",
               "short": "ATM",
               "dist_pct": 0.0,
               "strikes_label": "145 CE + 145 PE",
-              "avg_roi_pct": -12.9,
+              "avg_roi_pct": -10.7,
               "win_qtrs": 0,
               "total_qtrs": 5
             },
@@ -7021,8 +7096,8 @@
               "short": "1-OTM",
               "dist_pct": 1.7,
               "strikes_label": "147 CE + 142 PE",
-              "avg_roi_pct": -14.9,
-              "win_qtrs": 0,
+              "avg_roi_pct": -12.6,
+              "win_qtrs": 1,
               "total_qtrs": 5
             },
             {
@@ -7030,8 +7105,8 @@
               "short": "2-OTM",
               "dist_pct": 3.5,
               "strikes_label": "150 CE + 140 PE",
-              "avg_roi_pct": -17.5,
-              "win_qtrs": 0,
+              "avg_roi_pct": -15.5,
+              "win_qtrs": 1,
               "total_qtrs": 5
             }
           ]
@@ -7080,6 +7155,8 @@
       "company_name": "TATAELXSI (NSE F&O)",
       "quarter": "Q2 FY27",
       "result_date": "13-Oct-2026",
+      "est_next_result_date": "12-Jan-2027",
+      "is_live_result_day": false,
       "reaction_date": "14-Oct-2026",
       "timing": "T+1 Next Day",
       "base_spot": 3426.7,
@@ -7182,21 +7259,21 @@
           "verdict": "Fair Volatility (IVP 63%). Options imply \u00b14.42% (IVBP) vs \u00b15.42% 4Q swing."
         },
         "dte_optimizer": {
-          "dte_days": 30,
-          "dte_zone": "EARLY MONTH (30 DTE \u2014 High Time Value)",
-          "zone_tip": "20+ days left: ATM / tight OTM captures delta cleanly; far OTM lags due to slow gamma.",
-          "best_tier_name": "ATM (0% OTM)",
-          "best_dist_pct": 0.0,
-          "best_strikes_label": "3450 CE + 3450 PE",
-          "best_avg_roi_pct": -7.5,
+          "dte_days": 14,
+          "dte_zone": "MID MONTH (14 DTE \u2014 Balanced Gamma)",
+          "zone_tip": "10\u201319 days left: 1-Strike OTM balances lower cost with strong gamma acceleration.",
+          "best_tier_name": "2-Strike OTM",
+          "best_dist_pct": 2.9,
+          "best_strikes_label": "3550 CE + 3350 PE",
+          "best_avg_roi_pct": 7.9,
           "tier_comparison": [
             {
               "name": "ATM (0% OTM)",
               "short": "ATM",
               "dist_pct": 0.0,
               "strikes_label": "3450 CE + 3450 PE",
-              "avg_roi_pct": -7.5,
-              "win_qtrs": 2,
+              "avg_roi_pct": 5.4,
+              "win_qtrs": 6,
               "total_qtrs": 10
             },
             {
@@ -7204,8 +7281,8 @@
               "short": "1-OTM",
               "dist_pct": 1.5,
               "strikes_label": "3500 CE + 3400 PE",
-              "avg_roi_pct": -8.8,
-              "win_qtrs": 2,
+              "avg_roi_pct": 6.8,
+              "win_qtrs": 6,
               "total_qtrs": 10
             },
             {
@@ -7213,8 +7290,8 @@
               "short": "2-OTM",
               "dist_pct": 2.9,
               "strikes_label": "3550 CE + 3350 PE",
-              "avg_roi_pct": -10.3,
-              "win_qtrs": 2,
+              "avg_roi_pct": 7.9,
+              "win_qtrs": 6,
               "total_qtrs": 10
             }
           ]
@@ -7288,6 +7365,8 @@
       "company_name": "JSWENERGY (NSE F&O)",
       "quarter": "Q2 FY27",
       "result_date": "28-Oct-2026",
+      "est_next_result_date": "27-Jan-2027",
+      "is_live_result_day": false,
       "reaction_date": "29-Oct-2026",
       "timing": "T+1 Next Day",
       "base_spot": 483.0,
@@ -7390,21 +7469,21 @@
           "verdict": "Expensive IV Crush Risk! IVP is high at 91% (IV 44.4%). IVBP (\u00b15.0%) is steep vs \u00b15.3% history."
         },
         "dte_optimizer": {
-          "dte_days": 30,
-          "dte_zone": "EARLY MONTH (30 DTE \u2014 High Time Value)",
+          "dte_days": 27,
+          "dte_zone": "EARLY MONTH (27 DTE \u2014 High Time Value)",
           "zone_tip": "20+ days left: ATM / tight OTM captures delta cleanly; far OTM lags due to slow gamma.",
           "best_tier_name": "ATM (0% OTM)",
           "best_dist_pct": 0.0,
           "best_strikes_label": "480 CE + 480 PE",
-          "best_avg_roi_pct": -12.5,
+          "best_avg_roi_pct": -11.7,
           "tier_comparison": [
             {
               "name": "ATM (0% OTM)",
               "short": "ATM",
               "dist_pct": 0.0,
               "strikes_label": "480 CE + 480 PE",
-              "avg_roi_pct": -12.5,
-              "win_qtrs": 0,
+              "avg_roi_pct": -11.7,
+              "win_qtrs": 1,
               "total_qtrs": 8
             },
             {
@@ -7412,8 +7491,8 @@
               "short": "1-OTM",
               "dist_pct": 2.1,
               "strikes_label": "490 CE + 470 PE",
-              "avg_roi_pct": -15.2,
-              "win_qtrs": 0,
+              "avg_roi_pct": -14.4,
+              "win_qtrs": 1,
               "total_qtrs": 8
             },
             {
@@ -7421,8 +7500,8 @@
               "short": "2-OTM",
               "dist_pct": 4.1,
               "strikes_label": "500 CE + 460 PE",
-              "avg_roi_pct": -18.4,
-              "win_qtrs": 0,
+              "avg_roi_pct": -17.6,
+              "win_qtrs": 1,
               "total_qtrs": 8
             }
           ]
@@ -7486,6 +7565,8 @@
       "company_name": "VBL (NSE F&O)",
       "quarter": "Q2 FY27",
       "result_date": "30-Oct-2026",
+      "est_next_result_date": "29-Jan-2027",
+      "is_live_result_day": false,
       "reaction_date": "30-Oct-2026",
       "timing": "Intraday",
       "base_spot": 414.8,
@@ -7588,20 +7669,20 @@
           "verdict": "Expensive IV Crush Risk! IVP is high at 88% (IV 42.1%). IVBP (\u00b14.74%) is steep vs \u00b15.5% history."
         },
         "dte_optimizer": {
-          "dte_days": 30,
-          "dte_zone": "EARLY MONTH (30 DTE \u2014 High Time Value)",
+          "dte_days": 25,
+          "dte_zone": "EARLY MONTH (25 DTE \u2014 High Time Value)",
           "zone_tip": "20+ days left: ATM / tight OTM captures delta cleanly; far OTM lags due to slow gamma.",
           "best_tier_name": "ATM (0% OTM)",
           "best_dist_pct": 0.0,
           "best_strikes_label": "410 CE + 410 PE",
-          "best_avg_roi_pct": -6.7,
+          "best_avg_roi_pct": -4.6,
           "tier_comparison": [
             {
               "name": "ATM (0% OTM)",
               "short": "ATM",
               "dist_pct": 0.0,
               "strikes_label": "410 CE + 410 PE",
-              "avg_roi_pct": -6.7,
+              "avg_roi_pct": -4.6,
               "win_qtrs": 3,
               "total_qtrs": 9
             },
@@ -7610,7 +7691,7 @@
               "short": "1-OTM",
               "dist_pct": 2.4,
               "strikes_label": "420 CE + 400 PE",
-              "avg_roi_pct": -8.5,
+              "avg_roi_pct": -6.0,
               "win_qtrs": 3,
               "total_qtrs": 9
             },
@@ -7619,7 +7700,7 @@
               "short": "2-OTM",
               "dist_pct": 4.8,
               "strikes_label": "430 CE + 390 PE",
-              "avg_roi_pct": -10.7,
+              "avg_roi_pct": -7.7,
               "win_qtrs": 3,
               "total_qtrs": 9
             }
@@ -7689,6 +7770,8 @@
       "company_name": "TRENT (NSE F&O)",
       "quarter": "Q2 FY27",
       "result_date": "29-Oct-2026",
+      "est_next_result_date": "28-Jan-2027",
+      "is_live_result_day": false,
       "reaction_date": "30-Oct-2026",
       "timing": "T+1 Next Day",
       "base_spot": 2861.7,
@@ -7791,20 +7874,20 @@
           "verdict": "Expensive IV Crush Risk! IVP is high at 53% (IV 36.2%). IVBP (\u00b14.08%) is steep vs \u00b13.31% history."
         },
         "dte_optimizer": {
-          "dte_days": 30,
-          "dte_zone": "EARLY MONTH (30 DTE \u2014 High Time Value)",
+          "dte_days": 26,
+          "dte_zone": "EARLY MONTH (26 DTE \u2014 High Time Value)",
           "zone_tip": "20+ days left: ATM / tight OTM captures delta cleanly; far OTM lags due to slow gamma.",
           "best_tier_name": "ATM (0% OTM)",
           "best_dist_pct": 0.0,
           "best_strikes_label": "2850 CE + 2850 PE",
-          "best_avg_roi_pct": -11.2,
+          "best_avg_roi_pct": -10.1,
           "tier_comparison": [
             {
               "name": "ATM (0% OTM)",
               "short": "ATM",
               "dist_pct": 0.0,
               "strikes_label": "2850 CE + 2850 PE",
-              "avg_roi_pct": -11.2,
+              "avg_roi_pct": -10.1,
               "win_qtrs": 2,
               "total_qtrs": 9
             },
@@ -7813,7 +7896,7 @@
               "short": "1-OTM",
               "dist_pct": 1.7,
               "strikes_label": "2900 CE + 2800 PE",
-              "avg_roi_pct": -13.8,
+              "avg_roi_pct": -12.6,
               "win_qtrs": 2,
               "total_qtrs": 9
             },
@@ -7822,7 +7905,7 @@
               "short": "2-OTM",
               "dist_pct": 3.5,
               "strikes_label": "2950 CE + 2750 PE",
-              "avg_roi_pct": -16.7,
+              "avg_roi_pct": -15.5,
               "win_qtrs": 2,
               "total_qtrs": 9
             }
@@ -7892,6 +7975,8 @@
       "company_name": "LALPATHLAB (NSE F&O)",
       "quarter": "Q2 FY27",
       "result_date": "04-Nov-2026",
+      "est_next_result_date": "03-Feb-2027",
+      "is_live_result_day": false,
       "reaction_date": "04-Nov-2026",
       "timing": "Intraday",
       "base_spot": 1925.7,
@@ -7994,20 +8079,20 @@
           "verdict": "Expensive IV Crush Risk! IVP is high at 87% (IV 33.7%). IVBP (\u00b13.8%) is steep vs \u00b13.22% history."
         },
         "dte_optimizer": {
-          "dte_days": 30,
-          "dte_zone": "EARLY MONTH (30 DTE \u2014 High Time Value)",
+          "dte_days": 20,
+          "dte_zone": "EARLY MONTH (20 DTE \u2014 High Time Value)",
           "zone_tip": "20+ days left: ATM / tight OTM captures delta cleanly; far OTM lags due to slow gamma.",
           "best_tier_name": "ATM (0% OTM)",
           "best_dist_pct": 0.0,
           "best_strikes_label": "1950 CE + 1950 PE",
-          "best_avg_roi_pct": -14.4,
+          "best_avg_roi_pct": -13.5,
           "tier_comparison": [
             {
               "name": "ATM (0% OTM)",
               "short": "ATM",
               "dist_pct": 0.0,
               "strikes_label": "1950 CE + 1950 PE",
-              "avg_roi_pct": -14.4,
+              "avg_roi_pct": -13.5,
               "win_qtrs": 0,
               "total_qtrs": 6
             },
@@ -8016,8 +8101,8 @@
               "short": "1-OTM",
               "dist_pct": 2.6,
               "strikes_label": "2000 CE + 1900 PE",
-              "avg_roi_pct": -19.6,
-              "win_qtrs": 0,
+              "avg_roi_pct": -19.5,
+              "win_qtrs": 1,
               "total_qtrs": 6
             },
             {
@@ -8025,8 +8110,8 @@
               "short": "2-OTM",
               "dist_pct": 5.2,
               "strikes_label": "2050 CE + 1850 PE",
-              "avg_roi_pct": -25.4,
-              "win_qtrs": 0,
+              "avg_roi_pct": -26.4,
+              "win_qtrs": 1,
               "total_qtrs": 6
             }
           ]
@@ -8080,6 +8165,8 @@
       "company_name": "SAIL (NSE F&O)",
       "quarter": "Q2 FY27",
       "result_date": "27-Oct-2026",
+      "est_next_result_date": "26-Jan-2027",
+      "is_live_result_day": false,
       "reaction_date": "28-Oct-2026",
       "timing": "T+1 Next Day",
       "base_spot": 171.2,
@@ -8182,20 +8269,20 @@
           "verdict": "Expensive IV Crush Risk! IVP is high at 66% (IV 41.0%). IVBP (\u00b14.62%) is steep vs \u00b11.97% history."
         },
         "dte_optimizer": {
-          "dte_days": 30,
-          "dte_zone": "EARLY MONTH (30 DTE \u2014 High Time Value)",
+          "dte_days": 28,
+          "dte_zone": "EARLY MONTH (28 DTE \u2014 High Time Value)",
           "zone_tip": "20+ days left: ATM / tight OTM captures delta cleanly; far OTM lags due to slow gamma.",
           "best_tier_name": "ATM (0% OTM)",
           "best_dist_pct": 0.0,
           "best_strikes_label": "170 CE + 170 PE",
-          "best_avg_roi_pct": -15.4,
+          "best_avg_roi_pct": -15.2,
           "tier_comparison": [
             {
               "name": "ATM (0% OTM)",
               "short": "ATM",
               "dist_pct": 0.0,
               "strikes_label": "170 CE + 170 PE",
-              "avg_roi_pct": -15.4,
+              "avg_roi_pct": -15.2,
               "win_qtrs": 1,
               "total_qtrs": 10
             },
@@ -8204,7 +8291,7 @@
               "short": "1-OTM",
               "dist_pct": 2.9,
               "strikes_label": "175 CE + 165 PE",
-              "avg_roi_pct": -20.7,
+              "avg_roi_pct": -20.6,
               "win_qtrs": 1,
               "total_qtrs": 10
             },
@@ -8213,7 +8300,7 @@
               "short": "2-OTM",
               "dist_pct": 5.8,
               "strikes_label": "180 CE + 160 PE",
-              "avg_roi_pct": -27.0,
+              "avg_roi_pct": -27.1,
               "win_qtrs": 1,
               "total_qtrs": 10
             }
@@ -8288,6 +8375,8 @@
       "company_name": "MOTHERSON (NSE F&O)",
       "quarter": "Q2 FY27",
       "result_date": "05-Nov-2026",
+      "est_next_result_date": "04-Feb-2027",
+      "is_live_result_day": false,
       "reaction_date": "05-Nov-2026",
       "timing": "Intraday",
       "base_spot": 159.49,
@@ -8390,20 +8479,20 @@
           "verdict": "Expensive IV Crush Risk! IVP is high at 83% (IV 47.3%). IVBP (\u00b15.33%) is steep vs \u00b12.58% history."
         },
         "dte_optimizer": {
-          "dte_days": 30,
-          "dte_zone": "EARLY MONTH (30 DTE \u2014 High Time Value)",
-          "zone_tip": "20+ days left: ATM / tight OTM captures delta cleanly; far OTM lags due to slow gamma.",
+          "dte_days": 19,
+          "dte_zone": "MID MONTH (19 DTE \u2014 Balanced Gamma)",
+          "zone_tip": "10\u201319 days left: 1-Strike OTM balances lower cost with strong gamma acceleration.",
           "best_tier_name": "ATM (0% OTM)",
           "best_dist_pct": 0.0,
           "best_strikes_label": "160 CE + 160 PE",
-          "best_avg_roi_pct": -15.2,
+          "best_avg_roi_pct": -14.6,
           "tier_comparison": [
             {
               "name": "ATM (0% OTM)",
               "short": "ATM",
               "dist_pct": 0.0,
               "strikes_label": "160 CE + 160 PE",
-              "avg_roi_pct": -15.2,
+              "avg_roi_pct": -14.6,
               "win_qtrs": 0,
               "total_qtrs": 6
             },
@@ -8412,7 +8501,7 @@
               "short": "1-OTM",
               "dist_pct": 3.1,
               "strikes_label": "165 CE + 155 PE",
-              "avg_roi_pct": -19.9,
+              "avg_roi_pct": -20.3,
               "win_qtrs": 0,
               "total_qtrs": 6
             },
@@ -8421,7 +8510,7 @@
               "short": "2-OTM",
               "dist_pct": 6.3,
               "strikes_label": "170 CE + 150 PE",
-              "avg_roi_pct": -25.0,
+              "avg_roi_pct": -26.7,
               "win_qtrs": 0,
               "total_qtrs": 6
             }
@@ -8476,6 +8565,8 @@
       "company_name": "UNIONBANK (NSE F&O)",
       "quarter": "Q2 FY27",
       "result_date": "19-Oct-2026",
+      "est_next_result_date": "18-Jan-2027",
+      "is_live_result_day": false,
       "reaction_date": "19-Oct-2026",
       "timing": "Intraday",
       "base_spot": 171.68,
@@ -8578,21 +8669,21 @@
           "verdict": "Expensive IV Crush Risk! IVP is high at 73% (IV 40.6%). IVBP (\u00b14.58%) is steep vs \u00b15.38% history."
         },
         "dte_optimizer": {
-          "dte_days": 30,
-          "dte_zone": "EARLY MONTH (30 DTE \u2014 High Time Value)",
-          "zone_tip": "20+ days left: ATM / tight OTM captures delta cleanly; far OTM lags due to slow gamma.",
-          "best_tier_name": "ATM (0% OTM)",
-          "best_dist_pct": 0.0,
-          "best_strikes_label": "170 CE + 170 PE",
-          "best_avg_roi_pct": -4.4,
+          "dte_days": 8,
+          "dte_zone": "EXPIRY GAMMA ZONE (8 DTE \u2014 Explosive)",
+          "zone_tip": "Under 10 days left: OTM options are cheap & gamma explodes on 5%+ moves!",
+          "best_tier_name": "2-Strike OTM",
+          "best_dist_pct": 5.8,
+          "best_strikes_label": "180 CE + 160 PE",
+          "best_avg_roi_pct": 64.7,
           "tier_comparison": [
             {
               "name": "ATM (0% OTM)",
               "short": "ATM",
               "dist_pct": 0.0,
               "strikes_label": "170 CE + 170 PE",
-              "avg_roi_pct": -4.4,
-              "win_qtrs": 3,
+              "avg_roi_pct": 23.8,
+              "win_qtrs": 5,
               "total_qtrs": 8
             },
             {
@@ -8600,8 +8691,8 @@
               "short": "1-OTM",
               "dist_pct": 2.9,
               "strikes_label": "175 CE + 165 PE",
-              "avg_roi_pct": -5.8,
-              "win_qtrs": 3,
+              "avg_roi_pct": 41.1,
+              "win_qtrs": 5,
               "total_qtrs": 8
             },
             {
@@ -8609,8 +8700,8 @@
               "short": "2-OTM",
               "dist_pct": 5.8,
               "strikes_label": "180 CE + 160 PE",
-              "avg_roi_pct": -7.5,
-              "win_qtrs": 3,
+              "avg_roi_pct": 64.7,
+              "win_qtrs": 5,
               "total_qtrs": 8
             }
           ]
@@ -8674,6 +8765,8 @@
       "company_name": "SRF (NSE F&O)",
       "quarter": "Q2 FY27",
       "result_date": "21-Oct-2026",
+      "est_next_result_date": "20-Jan-2027",
+      "is_live_result_day": false,
       "reaction_date": "21-Oct-2026",
       "timing": "Intraday",
       "base_spot": 2432.0,
@@ -8776,21 +8869,21 @@
           "verdict": "Cheap Options! IVP is 50% (IV 30.0% vs HV30 24.6%). 4Q realized swing (\u00b14.54%) beats IVBP (\u00b13.38%)."
         },
         "dte_optimizer": {
-          "dte_days": 30,
-          "dte_zone": "EARLY MONTH (30 DTE \u2014 High Time Value)",
-          "zone_tip": "20+ days left: ATM / tight OTM captures delta cleanly; far OTM lags due to slow gamma.",
-          "best_tier_name": "ATM (0% OTM)",
-          "best_dist_pct": 0.0,
-          "best_strikes_label": "2450 CE + 2450 PE",
-          "best_avg_roi_pct": -6.5,
+          "dte_days": 6,
+          "dte_zone": "EXPIRY GAMMA ZONE (6 DTE \u2014 Explosive)",
+          "zone_tip": "Under 10 days left: OTM options are cheap & gamma explodes on 5%+ moves!",
+          "best_tier_name": "2-Strike OTM",
+          "best_dist_pct": 4.1,
+          "best_strikes_label": "2550 CE + 2350 PE",
+          "best_avg_roi_pct": 98.8,
           "tier_comparison": [
             {
               "name": "ATM (0% OTM)",
               "short": "ATM",
               "dist_pct": 0.0,
               "strikes_label": "2450 CE + 2450 PE",
-              "avg_roi_pct": -6.5,
-              "win_qtrs": 3,
+              "avg_roi_pct": 32.2,
+              "win_qtrs": 8,
               "total_qtrs": 10
             },
             {
@@ -8798,8 +8891,8 @@
               "short": "1-OTM",
               "dist_pct": 2.1,
               "strikes_label": "2500 CE + 2400 PE",
-              "avg_roi_pct": -8.6,
-              "win_qtrs": 3,
+              "avg_roi_pct": 58.9,
+              "win_qtrs": 8,
               "total_qtrs": 10
             },
             {
@@ -8807,8 +8900,8 @@
               "short": "2-OTM",
               "dist_pct": 4.1,
               "strikes_label": "2550 CE + 2350 PE",
-              "avg_roi_pct": -11.3,
-              "win_qtrs": 3,
+              "avg_roi_pct": 98.8,
+              "win_qtrs": 7,
               "total_qtrs": 10
             }
           ]
@@ -8882,6 +8975,8 @@
       "company_name": "CHOLAFIN (NSE F&O)",
       "quarter": "Q2 FY27",
       "result_date": "28-Oct-2026",
+      "est_next_result_date": "27-Jan-2027",
+      "is_live_result_day": false,
       "reaction_date": "28-Oct-2026",
       "timing": "Intraday",
       "base_spot": 1469.0,
@@ -8984,20 +9079,20 @@
           "verdict": "Expensive IV Crush Risk! IVP is high at 83% (IV 44.9%). IVBP (\u00b15.06%) is steep vs \u00b12.48% history."
         },
         "dte_optimizer": {
-          "dte_days": 30,
-          "dte_zone": "EARLY MONTH (30 DTE \u2014 High Time Value)",
+          "dte_days": 27,
+          "dte_zone": "EARLY MONTH (27 DTE \u2014 High Time Value)",
           "zone_tip": "20+ days left: ATM / tight OTM captures delta cleanly; far OTM lags due to slow gamma.",
           "best_tier_name": "ATM (0% OTM)",
           "best_dist_pct": 0.0,
           "best_strikes_label": "1460 CE + 1460 PE",
-          "best_avg_roi_pct": -16.2,
+          "best_avg_roi_pct": -16.0,
           "tier_comparison": [
             {
               "name": "ATM (0% OTM)",
               "short": "ATM",
               "dist_pct": 0.0,
               "strikes_label": "1460 CE + 1460 PE",
-              "avg_roi_pct": -16.2,
+              "avg_roi_pct": -16.0,
               "win_qtrs": 0,
               "total_qtrs": 5
             },
@@ -9006,7 +9101,7 @@
               "short": "1-OTM",
               "dist_pct": 1.4,
               "strikes_label": "1480 CE + 1440 PE",
-              "avg_roi_pct": -18.4,
+              "avg_roi_pct": -18.3,
               "win_qtrs": 0,
               "total_qtrs": 5
             },
@@ -9065,6 +9160,8 @@
       "company_name": "HDFCAMC (NSE F&O)",
       "quarter": "Q2 FY27",
       "result_date": "15-Oct-2026",
+      "est_next_result_date": "14-Jan-2027",
+      "is_live_result_day": false,
       "reaction_date": "15-Oct-2026",
       "timing": "Intraday",
       "base_spot": 2296.9,
@@ -9167,21 +9264,21 @@
           "verdict": "Expensive IV Crush Risk! IVP is high at 77% (IV 39.2%). IVBP (\u00b14.42%) is steep vs \u00b12.64% history."
         },
         "dte_optimizer": {
-          "dte_days": 30,
-          "dte_zone": "EARLY MONTH (30 DTE \u2014 High Time Value)",
-          "zone_tip": "20+ days left: ATM / tight OTM captures delta cleanly; far OTM lags due to slow gamma.",
+          "dte_days": 12,
+          "dte_zone": "MID MONTH (12 DTE \u2014 Balanced Gamma)",
+          "zone_tip": "10\u201319 days left: 1-Strike OTM balances lower cost with strong gamma acceleration.",
           "best_tier_name": "ATM (0% OTM)",
           "best_dist_pct": 0.0,
           "best_strikes_label": "2300 CE + 2300 PE",
-          "best_avg_roi_pct": -9.4,
+          "best_avg_roi_pct": -1.3,
           "tier_comparison": [
             {
               "name": "ATM (0% OTM)",
               "short": "ATM",
               "dist_pct": 0.0,
               "strikes_label": "2300 CE + 2300 PE",
-              "avg_roi_pct": -9.4,
-              "win_qtrs": 2,
+              "avg_roi_pct": -1.3,
+              "win_qtrs": 4,
               "total_qtrs": 9
             },
             {
@@ -9189,8 +9286,8 @@
               "short": "1-OTM",
               "dist_pct": 2.2,
               "strikes_label": "2350 CE + 2250 PE",
-              "avg_roi_pct": -11.7,
-              "win_qtrs": 2,
+              "avg_roi_pct": -1.8,
+              "win_qtrs": 4,
               "total_qtrs": 9
             },
             {
@@ -9198,8 +9295,8 @@
               "short": "2-OTM",
               "dist_pct": 4.4,
               "strikes_label": "2400 CE + 2200 PE",
-              "avg_roi_pct": -14.2,
-              "win_qtrs": 2,
+              "avg_roi_pct": -2.2,
+              "win_qtrs": 4,
               "total_qtrs": 9
             }
           ]
@@ -9268,6 +9365,8 @@
       "company_name": "NAVINFLUOR (NSE F&O)",
       "quarter": "Q2 FY27",
       "result_date": "30-Oct-2026",
+      "est_next_result_date": "29-Jan-2027",
+      "is_live_result_day": false,
       "reaction_date": "30-Oct-2026",
       "timing": "Intraday",
       "base_spot": 8260.5,
@@ -9370,20 +9469,20 @@
           "verdict": "Expensive IV Crush Risk! IVP is high at 91% (IV 53.1%). IVBP (\u00b15.98%) is steep vs \u00b15.9% history."
         },
         "dte_optimizer": {
-          "dte_days": 30,
-          "dte_zone": "EARLY MONTH (30 DTE \u2014 High Time Value)",
+          "dte_days": 25,
+          "dte_zone": "EARLY MONTH (25 DTE \u2014 High Time Value)",
           "zone_tip": "20+ days left: ATM / tight OTM captures delta cleanly; far OTM lags due to slow gamma.",
           "best_tier_name": "ATM (0% OTM)",
           "best_dist_pct": 0.0,
           "best_strikes_label": "8250 CE + 8250 PE",
-          "best_avg_roi_pct": -3.7,
+          "best_avg_roi_pct": -1.5,
           "tier_comparison": [
             {
               "name": "ATM (0% OTM)",
               "short": "ATM",
               "dist_pct": 0.0,
               "strikes_label": "8250 CE + 8250 PE",
-              "avg_roi_pct": -3.7,
+              "avg_roi_pct": -1.5,
               "win_qtrs": 2,
               "total_qtrs": 9
             },
@@ -9392,7 +9491,7 @@
               "short": "1-OTM",
               "dist_pct": 3.0,
               "strikes_label": "8500 CE + 8000 PE",
-              "avg_roi_pct": -4.6,
+              "avg_roi_pct": -1.9,
               "win_qtrs": 2,
               "total_qtrs": 9
             },
@@ -9401,7 +9500,7 @@
               "short": "2-OTM",
               "dist_pct": 6.1,
               "strikes_label": "8750 CE + 7750 PE",
-              "avg_roi_pct": -5.4,
+              "avg_roi_pct": -2.0,
               "win_qtrs": 2,
               "total_qtrs": 9
             }

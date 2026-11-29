@@ -415,13 +415,14 @@ def _bs_option_price(S: float, K: float, T_years: float, sigma: float, opt_type:
     return max(0.05, K * math.exp(-r * T_years) * _norm_cdf(-d2) - S * _norm_cdf(-d1))
 
 
-def get_days_to_monthly_expiry() -> int:
+def get_days_to_monthly_expiry(ref_date: Optional[datetime.date] = None) -> int:
     """
-    Computes calendar days left to the current NSE monthly F&O expiry (last Tuesday of month).
-    Returns an integer between 1 and 31.
+    Computes calendar days left to the current NSE monthly F&O expiry (last Tuesday of month)
+    from `ref_date` (defaults to today IST).
+    Returns an integer between 1 and 35.
     """
     ist = timezone(timedelta(hours=5, minutes=30))
-    today = dt_cls.now(ist).date()
+    today = ref_date if ref_date is not None else dt_cls.now(ist).date()
 
     def last_tuesday(yr: int, mo: int):
         # First day of next month minus 1 day
@@ -541,7 +542,7 @@ def get_dte_optimal_strike(
     }
 
 
-def get_fno_strike_setup(cmp: float, vol: Dict[str, Any], symbol: str = "", tech: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def get_fno_strike_setup(cmp: float, vol: Dict[str, Any], symbol: str = "", tech: Optional[Dict[str, Any]] = None, dte_override: Optional[int] = None) -> Dict[str, Any]:
     """
     Evaluates 70-80% Win-Rate Strangle/Straddle Setup for Earnings Day:
     - Calculates exact ATM and 1-Strike OTM options based on NSE strike grids
@@ -683,8 +684,8 @@ def get_fno_strike_setup(cmp: float, vol: Dict[str, Any], symbol: str = "", tech
     pcr_analytics = get_institutional_pcr_analytics(cmp, vol, symbol, tech)
     # IV, HV30, IV Percentile (IVP%), and IV-Based Breakeven Point (IVBP%)
     iv_analytics = get_iv_analytics(symbol, cmp, chosen_be, avg_abs)
-    # DTE Strike Optimizer (Evaluates ATM vs 1-OTM vs 2-OTM across 4Q real moves at current DTE)
-    dte_optimizer = get_dte_optimal_strike(cmp, step, vol, iv_analytics)
+    # DTE Strike Optimizer (Evaluates ATM vs 1-OTM vs 2-OTM across 4Q real moves at target DTE)
+    dte_optimizer = get_dte_optimal_strike(cmp, step, vol, iv_analytics, dte_override=dte_override)
 
     # 15-Second Live Broker Breakeven Check thresholds
     max_parity_prem = round(cmp * (avg_abs / 100.0), 1)
@@ -1300,8 +1301,25 @@ def get_fno_5pct_movers_data(force_refresh: bool = False) -> Dict[str, Any]:
         consistency_5pct_all = sum(1 for q in q_moves[:12] if abs(q.get("pct", 0.0)) >= 5.0)
         consistency_label = f"⭐ {consistency_5pct}/{max(min(len(q_moves), 4), 1)} Qtrs ≥5%" if consistency_5pct >= 2 else f"⚡ Breakout ({consistency_5pct}/{max(min(len(q_moves), 4), 1)} Qtrs)"
 
-        # Option setup takeaway and quantitative decision setup
-        strike_setup = get_fno_strike_setup(base_spot, vol, sym)
+        # Estimate Next Quarter's Result Date (+91 days, shifted to next weekday if weekend)
+        raw_res_date = (r.get("Result Date") or "").strip()
+        est_next_str = "Next Qtr"
+        est_dte = None
+        if raw_res_date:
+            for fmt in ("%d-%b-%Y", "%Y-%m-%d", "%d-%m-%Y"):
+                try:
+                    last_dt = dt_cls.strptime(raw_res_date, fmt)
+                    est_next_dt = last_dt + timedelta(days=91)
+                    if est_next_dt.weekday() >= 5:
+                        est_next_dt += timedelta(days=(7 - est_next_dt.weekday()))
+                    est_next_str = est_next_dt.strftime("%d-%b-%Y")
+                    est_dte = get_days_to_monthly_expiry(ref_date=est_next_dt.date())
+                    break
+                except Exception:
+                    pass
+
+        # Option setup takeaway and quantitative decision setup (preview based on last Qtr spot + est next DTE)
+        strike_setup = get_fno_strike_setup(base_spot, vol, sym, dte_override=est_dte)
         if is_bullish:
             option_play = f"🚀 {atm_strike} CE exploded +{max_ce_pct:.1f}% (₹{base_ce:.1f} ➔ ₹{max_ce_px:.1f})"
             play_type = "BULLISH_RUNNER"
@@ -1314,6 +1332,8 @@ def get_fno_5pct_movers_data(force_refresh: bool = False) -> Dict[str, Any]:
             "company_name": f"{sym} (NSE F&O)",
             "quarter": r.get("Quarter", "Last Quarter"),
             "result_date": r.get("Result Date", ""),
+            "est_next_result_date": est_next_str,
+            "is_live_result_day": False,
             "reaction_date": r.get("Reaction Date", ""),
             "timing": r.get("Reaction Timing", "T+1"),
             "base_spot": base_spot,
@@ -2880,7 +2900,13 @@ def fetch_tomorrow_fno_results(force_refresh: bool = False) -> Dict[str, Any]:
         del_pct = tech.get("delivery_pct", 55.0)
         whale_note = tech.get("whale_note", "Active F&O derivatives volume")
 
-        strike_setup = get_fno_strike_setup(price, vol, sym, tech)
+        tmrw_dte = None
+        try:
+            tmrw_dt = dt_cls.strptime(next_day_str, "%d-%m-%Y").date()
+            tmrw_dte = get_days_to_monthly_expiry(ref_date=tmrw_dt)
+        except Exception:
+            pass
+        strike_setup = get_fno_strike_setup(price, vol, sym, tech, dte_override=tmrw_dte)
         timing_habit = strike_setup.get("timing_habit", "")
         early_entry_needed = "Market Hours" in timing_habit or "Morning" in timing_habit
 
