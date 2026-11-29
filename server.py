@@ -261,6 +261,34 @@ def api_broadcast_morning_news(force: bool = False):
     res = broadcast_morning_high_impact_news(force=force)
     return JSONResponse(content=res)
 
+@app.get("/robots.txt")
+def robots_txt():
+    content = (
+        "User-agent: *\n"
+        "Allow: /\n"
+        "Disallow: /api/admin/\n"
+        "Sitemap: https://stock-analysis-alert.onrender.com/sitemap.xml\n"
+    )
+    return Response(content=content, media_type="text/plain")
+
+
+@app.get("/sitemap.xml")
+def sitemap_xml():
+    today_iso = datetime.now(timezone(timedelta(hours=5, minutes=30))).strftime("%Y-%m-%d")
+    xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        '  <url>\n'
+        '    <loc>https://stock-analysis-alert.onrender.com/</loc>\n'
+        f'    <lastmod>{today_iso}</lastmod>\n'
+        '    <changefreq>daily</changefreq>\n'
+        '    <priority>1.0</priority>\n'
+        '  </url>\n'
+        '</urlset>\n'
+    )
+    return Response(content=xml, media_type="application/xml")
+
+
 @app.get("/health")
 def health():
     return {"status": "ok", "app": APP_TITLE, "timestamp": datetime.now().isoformat()}
