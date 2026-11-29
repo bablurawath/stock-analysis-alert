@@ -2023,11 +2023,14 @@
             );
         }
 
-        function Fno5PctMoverCard({ item, onSelect }) {
+        function Fno5PctMoverCard({ item, onSelect, qWindow = 4 }) {
             const isBullish = item.is_bullish;
             const badgeBg = isBullish 
                 ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' 
                 : 'bg-rose-500/20 text-rose-300 border-rose-500/40';
+            const activeAvgAbs = qWindow === 12 ? (item.avg_abs_12q ?? item.avg_abs_4q) : (qWindow === 8 ? (item.avg_abs_8q ?? item.avg_abs_4q) : item.avg_abs_4q);
+            const activeAvgDir = qWindow === 12 ? (item.avg_dir_12q ?? item.avg_dir_4q) : (qWindow === 8 ? (item.avg_dir_8q ?? item.avg_dir_4q) : item.avg_dir_4q);
+            const slicedMoves = (item.quarter_moves || []).slice(0, qWindow);
 
             return (
                 <div className="glass-panel rounded-2xl p-5 flex flex-col justify-between shadow-xl transition-all duration-200 border border-gray-800/80 hover:border-amber-500/40">
@@ -2123,15 +2126,15 @@
                             </div>
                             <div className="pl-2">
                                 <div className="text-[10px] text-gray-500 uppercase font-semibold flex items-center justify-between">
-                                    <span>Past 4Q Avg Swing</span>
+                                    <span>Past {slicedMoves.length}Q Avg Swing</span>
                                     <i className="fa-solid fa-clock-rotate-left text-amber-400 text-[10px]"></i>
                                 </div>
                                 <div className="mt-1 flex items-baseline space-x-1.5">
                                     <span className="text-sm font-mono font-black text-amber-300">
-                                        ±{item.avg_abs_4q}%
+                                        ±{activeAvgAbs}%
                                     </span>
                                     <span className="text-[10px] text-gray-400 font-mono">
-                                        ({item.avg_dir_4q >= 0 ? `+${item.avg_dir_4q}%` : `${item.avg_dir_4q}%`} net)
+                                        ({activeAvgDir >= 0 ? `+${activeAvgDir}%` : `${activeAvgDir}%`} net)
                                     </span>
                                 </div>
                                 <div className="text-[10px] text-emerald-400 font-semibold mt-0.5">
@@ -2140,14 +2143,14 @@
                             </div>
                         </div>
 
-                        {/* 3. Past 4 Quarters Individual Tape (4-Tile Strip) */}
+                        {/* 3. Past 4Q / 8Q / 12Q Individual Tape */}
                         <div className="bg-gray-950/60 p-2.5 rounded-xl border border-gray-800/80 mb-3">
                             <div className="text-[10px] text-gray-400 font-semibold mb-1.5 flex items-center justify-between">
-                                <span><i className="fa-solid fa-chart-column mr-1 text-blue-400"></i> Individual 4-Quarter Tape</span>
+                                <span><i className="fa-solid fa-chart-column mr-1 text-blue-400"></i> Individual {slicedMoves.length}-Quarter Tape</span>
                                 <span className="text-[9px] text-gray-500">Highlighted if ≥ 5%</span>
                             </div>
                             <div className="grid grid-cols-4 gap-1.5 text-center font-mono">
-                                {(item.quarter_moves || []).slice(0, 4).map((q, idx) => {
+                                {slicedMoves.map((q, idx) => {
                                     const isBig = Math.abs(q.pct) >= 5.0;
                                     const qColor = q.pct >= 0 ? 'text-emerald-400' : 'text-rose-400';
                                     return (
@@ -2205,9 +2208,12 @@
         function Fno5PctMoversView({ onSelectStock }) {
             const [data, setData] = useState(null);
             const [loading, setLoading] = useState(true);
-            const [filterType, setFilterType] = useState('ALL');
-            const [sortBy, setSortBy] = useState('LAST_MOVE_DESC');
+            const [filterType, setFilterType] = useState('SERIAL');
+            const [sortBy, setSortBy] = useState('4Q_AVG_DESC');
             const [search, setSearch] = useState('');
+            const [qWindow, setQWindow] = useState(4);
+            const [minAvg, setMinAvg] = useState(5);
+            const [viewMode, setViewMode] = useState('TABLE');
 
             useEffect(() => {
                 fetch('/api/fno/5pct-movers')
@@ -2221,6 +2227,12 @@
                         setLoading(false);
                     });
             }, []);
+
+            const getAvgForWindow = (m, w) => {
+                if (w === 12) return m.avg_abs_12q ?? m.avg_abs_4q ?? 0;
+                if (w === 8) return m.avg_abs_8q ?? m.avg_abs_4q ?? 0;
+                return m.avg_abs_4q ?? 0;
+            };
 
             const filteredMovers = useMemo(() => {
                 if (!data || !data.movers) return [];
@@ -2237,11 +2249,16 @@
                 if (filterType === 'BEARISH') list = list.filter(m => !m.is_bullish);
                 if (filterType === 'SERIAL') list = list.filter(m => m.is_serial_mover);
 
+                // Min Average Move Filter across selected 4Q / 8Q / 12Q window
+                if (minAvg > 0) {
+                    list = list.filter(m => getAvgForWindow(m, qWindow) >= minAvg);
+                }
+
                 // Sort
                 if (sortBy === 'LAST_MOVE_DESC') {
                     list.sort((a, b) => Math.abs(b.spot_pct) - Math.abs(a.spot_pct));
                 } else if (sortBy === '4Q_AVG_DESC') {
-                    list.sort((a, b) => b.avg_abs_4q - a.avg_abs_4q);
+                    list.sort((a, b) => getAvgForWindow(b, qWindow) - getAvgForWindow(a, qWindow));
                 } else if (sortBy === 'CALL_RUN_DESC') {
                     list.sort((a, b) => b.max_ce_pct - a.max_ce_pct);
                 } else if (sortBy === 'PUT_RUN_DESC') {
@@ -2249,7 +2266,7 @@
                 }
 
                 return list;
-            }, [data, filterType, sortBy, search]);
+            }, [data, filterType, sortBy, search, qWindow, minAvg]);
 
             if (loading && !data) {
                 return (
@@ -2316,43 +2333,160 @@
                             </div>
                         </div>
 
-                        {/* Filter Tabs */}
-                        <div className="flex items-center space-x-2 overflow-x-auto pt-3 border-t border-gray-800/80">
-                            {[
-                                { id: 'ALL', label: `All 5%+ Movers (${totalCount})`, icon: 'fa-layer-group' },
-                                { id: 'BULLISH', label: `🟢 Bullish Rallies ≥5% (${bullCount})`, icon: 'fa-arrow-trend-up', color: 'emerald' },
-                                { id: 'BEARISH', label: `🔻 Bearish Drops ≤-5% (${bearCount})`, icon: 'fa-arrow-trend-down', color: 'rose' },
-                                { id: 'SERIAL', label: `⭐ Serial Movers (≥2 Qtrs ≥5%) (${serialCount})`, icon: 'fa-star', color: 'amber' }
-                            ].map(tab => (
-                                <button
-                                    key={tab.id}
-                                    onClick={() => setFilterType(tab.id)}
-                                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center space-x-1.5 whitespace-nowrap ${filterType === tab.id
-                                            ? (tab.color === 'emerald' ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/30' : (tab.color === 'rose' ? 'bg-rose-600 text-white shadow-md shadow-rose-600/30' : 'bg-amber-600 text-white shadow-md shadow-amber-600/30'))
-                                            : 'bg-gray-800/80 text-gray-400 hover:text-white border border-gray-700/60'
-                                        }`}>
-                                    <i className={`fa-solid ${tab.icon} text-xs`}></i>
-                                    <span>{tab.label}</span>
-                                </button>
-                            ))}
+                        {/* Filter Tabs + 4Q/8Q/12Q Window + Cards/Table Switcher */}
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-gray-800/80">
+                            <div className="flex items-center space-x-2 overflow-x-auto">
+                                {[
+                                    { id: 'SERIAL', label: `⭐ Consistent Movers (${serialCount})`, icon: 'fa-star', color: 'amber' },
+                                    { id: 'ALL', label: `All 5%+ Movers (${totalCount})`, icon: 'fa-layer-group' },
+                                    { id: 'BULLISH', label: `🟢 Bullish ≥5% (${bullCount})`, icon: 'fa-arrow-trend-up', color: 'emerald' },
+                                    { id: 'BEARISH', label: `🔻 Bearish ≤-5% (${bearCount})`, icon: 'fa-arrow-trend-down', color: 'rose' }
+                                ].map(tab => (
+                                    <button
+                                        key={tab.id}
+                                        onClick={() => setFilterType(tab.id)}
+                                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center space-x-1.5 whitespace-nowrap ${filterType === tab.id
+                                                ? (tab.color === 'emerald' ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/30' : (tab.color === 'rose' ? 'bg-rose-600 text-white shadow-md shadow-rose-600/30' : 'bg-amber-600 text-white shadow-md shadow-amber-600/30'))
+                                                : 'bg-gray-800/80 text-gray-400 hover:text-white border border-gray-700/60'
+                                            }`}>
+                                        <i className={`fa-solid ${tab.icon} text-xs`}></i>
+                                        <span>{tab.label}</span>
+                                    </button>
+                                ))}
+                            </div>
+
+                            <div className="flex items-center space-x-2 flex-wrap gap-y-1">
+                                <div className="inline-flex rounded-xl bg-gray-950 p-1 border border-gray-800 text-[11px] font-mono">
+                                    {[4, 8, 12].map(w => (
+                                        <button
+                                            key={w}
+                                            type="button"
+                                            onClick={() => setQWindow(w)}
+                                            className={`px-2.5 py-0.5 rounded-lg font-bold transition ${qWindow === w ? 'bg-amber-500 text-black shadow' : 'text-gray-400 hover:text-white'}`}>
+                                            {w}Q
+                                        </button>
+                                    ))}
+                                </div>
+                                <div className="inline-flex rounded-xl bg-gray-950 p-1 border border-gray-800 text-[11px] font-mono">
+                                    {[{val: 0, lbl: 'All'}, {val: 5, lbl: '≥5% Avg'}, {val: 6, lbl: '≥6% Avg'}].map(f => (
+                                        <button
+                                            key={f.val}
+                                            type="button"
+                                            onClick={() => setMinAvg(f.val)}
+                                            className={`px-2.5 py-0.5 rounded-lg font-bold transition ${minAvg === f.val ? 'bg-emerald-600 text-white shadow' : 'text-gray-400 hover:text-white'}`}>
+                                            {f.lbl}
+                                        </button>
+                                    ))}
+                                </div>
+                                <div className="inline-flex rounded-xl bg-gray-950 p-1 border border-gray-800 text-[11px]">
+                                    <button
+                                        type="button"
+                                        onClick={() => setViewMode('TABLE')}
+                                        className={`px-2.5 py-0.5 rounded-lg font-bold transition ${viewMode === 'TABLE' ? 'bg-blue-600 text-white shadow' : 'text-gray-400 hover:text-white'}`}>
+                                        📋 Table
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setViewMode('CARDS')}
+                                        className={`px-2.5 py-0.5 rounded-lg font-bold transition ${viewMode === 'CARDS' ? 'bg-blue-600 text-white shadow' : 'text-gray-400 hover:text-white'}`}>
+                                        🃏 Cards
+                                    </button>
+                                </div>
+                            </div>
                         </div>
                     </div>
 
-                    {/* Cards Grid */}
+                    {/* Cards Grid or Clean Table */}
                     {filteredMovers.length === 0 ? (
                         <div className="glass-panel text-center py-16 rounded-2xl text-gray-500 border border-gray-800 max-w-lg mx-auto p-6">
                             <i className="fa-solid fa-filter text-amber-500 text-4xl mb-3"></i>
                             <p className="text-base font-semibold text-gray-300">
-                                No stocks matched your search "{search}".
+                                No F&amp;O stocks matched this filter ({qWindow}Q Avg ≥ {minAvg}%).
                             </p>
                             <p className="text-xs text-gray-500 mt-1">
-                                Try clearing the search or selecting "All 5%+ Movers".
+                                Try clicking "All" or switching between 4Q / 8Q / 12Q.
                             </p>
+                        </div>
+                    ) : viewMode === 'TABLE' ? (
+                        <div className="glass-panel rounded-2xl border border-gray-800 overflow-x-auto shadow-2xl">
+                            <table className="w-full text-left text-xs border-collapse">
+                                <thead>
+                                    <tr className="border-b border-gray-800 bg-gray-950/90 text-[10px] uppercase tracking-wider text-gray-400 font-mono">
+                                        <th className="py-3 px-4">F&amp;O Stock / Spot</th>
+                                        <th className="py-3 px-3">Last Qtr</th>
+                                        <th className="py-3 px-3">{qWindow}Q Avg</th>
+                                        <th className="py-3 px-3">Consistency</th>
+                                        <th className="py-3 px-3">Signal</th>
+                                        <th className="py-3 px-3">IVP / IVBP</th>
+                                        <th className="py-3 px-3">Best DTE Strike</th>
+                                        <th className="py-3 px-3">15-Sec Limit</th>
+                                        <th className="py-3 px-4 text-right">360°</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-gray-800/70">
+                                    {filteredMovers.map(item => {
+                                        const s = item.strike_setup || {};
+                                        const iv = s.iv_analytics || {};
+                                        const dte = s.dte_optimizer || {};
+                                        const lbc = s.live_broker_check || {};
+                                        const selAvg = getAvgForWindow(item, qWindow);
+                                        return (
+                                            <tr key={item.symbol} className="hover:bg-gray-900/60 transition">
+                                                <td className="py-3 px-4">
+                                                    <div className="font-mono font-black text-blue-300">{item.symbol}</div>
+                                                    <div className="text-[11px] font-mono text-gray-300">₹{item.base_spot ? Number(item.base_spot).toLocaleString('en-IN') : '—'}</div>
+                                                </td>
+                                                <td className={`py-3 px-3 font-mono font-black ${item.is_bullish ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                                    {item.spot_pct > 0 ? `+${item.spot_pct}%` : `${item.spot_pct}%`}
+                                                </td>
+                                                <td className="py-3 px-3 font-mono font-extrabold text-amber-300">
+                                                    ±{selAvg}%
+                                                </td>
+                                                <td className="py-3 px-3 font-mono text-[11px] text-gray-200">
+                                                    {item.consistency_label}
+                                                </td>
+                                                <td className="py-3 px-3">
+                                                    <span className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded border ${
+                                                        s.decision_tag === 'SURESHOT' ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' :
+                                                        (s.decision_tag === 'POSITIVE' ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' :
+                                                        (s.decision_tag === 'SKIP' ? 'bg-rose-500/20 text-rose-300 border-rose-500/40' : 'bg-amber-500/20 text-amber-300 border-amber-500/30'))
+                                                    }`}>
+                                                        {s.decision_pill || '—'}
+                                                    </span>
+                                                </td>
+                                                <td className="py-3 px-3 font-mono text-[11px]">
+                                                    {iv.ivp_pct !== undefined ? (
+                                                        <span className={iv.color === 'emerald' ? 'text-emerald-300' : (iv.color === 'rose' ? 'text-rose-300' : 'text-amber-300')}>
+                                                            {iv.ivp_pct}% | ±{iv.ivbp_pct}%
+                                                        </span>
+                                                    ) : '—'}
+                                                </td>
+                                                <td className="py-3 px-3 font-mono text-[11px]">
+                                                    <div className="text-white font-bold">{dte.best_strikes_label || s.strikes_label || '—'}</div>
+                                                    {dte.dte_days && <div className="text-[10px] text-indigo-300">{dte.best_tier_name} ({dte.dte_days}d)</div>}
+                                                </td>
+                                                <td className="py-3 px-3 font-mono text-[11px]">
+                                                    {lbc.safe_edge_prem ? (
+                                                        <span><strong className="text-emerald-300">≤₹{lbc.safe_edge_prem}</strong> / <span className="text-rose-300">&gt;₹{lbc.max_parity_prem}</span></span>
+                                                    ) : '—'}
+                                                </td>
+                                                <td className="py-3 px-4 text-right">
+                                                    <button
+                                                        onClick={() => onSelectStock(item)}
+                                                        className="px-2.5 py-1 bg-blue-600/20 hover:bg-blue-600/40 text-blue-300 border border-blue-500/30 rounded-lg text-[10px] font-bold transition">
+                                                        360° →
+                                                    </button>
+                                                </td>
+                                            </tr>
+                                        );
+                                    })}
+                                </tbody>
+                            </table>
                         </div>
                     ) : (
                         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                             {filteredMovers.map(item => (
-                                <Fno5PctMoverCard key={item.symbol} item={item} onSelect={onSelectStock} />
+                                <Fno5PctMoverCard key={item.symbol} item={item} onSelect={onSelectStock} qWindow={qWindow} />
                             ))}
                         </div>
                     )}
@@ -2699,7 +2833,7 @@
             const [loading, setLoading] = useState(true);
             const [searchingLive, setSearchingLive] = useState(false);
             const [searchTerm, setSearchTerm] = useState('');
-            const [activeFilter, setActiveFilter] = useState('ALL');
+            const [activeFilter, setActiveFilter] = useState('5PCT_MOVERS');
             const [selectedItem, setSelectedItem] = useState(null);
             const [broadcasting, setBroadcasting] = useState(false);
             const [broadcastingLQ, setBroadcastingLQ] = useState(false);

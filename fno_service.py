@@ -1283,15 +1283,20 @@ def get_fno_5pct_movers_data(force_refresh: bool = False) -> Dict[str, Any]:
         max_pe_px = float(r.get("Max Put Price (INR)") or 0.0)
         lot_size = get_fno_lot_size(sym, base_spot)
 
-        # Get full 4-quarter history from pre-fetched map
+        # Get full 4Q / 8Q / 12Q history from pre-fetched map
         vol = vol_map.get(sym) or {}
-        avg_abs = vol.get("avg_abs_move", abs(spot_pct))
-        avg_dir = vol.get("avg_dir_move", spot_pct)
+        avg_abs = vol.get("avg_abs_4q") or vol.get("avg_abs_move", abs(spot_pct))
+        avg_dir = vol.get("avg_dir_4q") or vol.get("avg_dir_move", spot_pct)
+        avg_abs_8q = vol.get("avg_abs_8q", avg_abs)
+        avg_dir_8q = vol.get("avg_dir_8q", avg_dir)
+        avg_abs_12q = vol.get("avg_abs_12q", avg_abs_8q)
+        avg_dir_12q = vol.get("avg_dir_12q", avg_dir_8q)
         q_moves = vol.get("quarter_moves", [])
 
-        # Count how many of the 4 quarters moved >= 5.0%
-        consistency_5pct = sum(1 for q in q_moves if abs(q.get("pct", 0.0)) >= 5.0)
-        consistency_label = f"⭐ {consistency_5pct}/{len(q_moves)} Qtrs ≥5%" if consistency_5pct >= 2 else f"⚡ Breakout ({consistency_5pct}/{len(q_moves)} Qtrs)"
+        # Count how many of the recent quarters moved >= 5.0%
+        consistency_5pct = sum(1 for q in q_moves[:4] if abs(q.get("pct", 0.0)) >= 5.0)
+        consistency_5pct_all = sum(1 for q in q_moves[:12] if abs(q.get("pct", 0.0)) >= 5.0)
+        consistency_label = f"⭐ {consistency_5pct}/{max(min(len(q_moves), 4), 1)} Qtrs ≥5%" if consistency_5pct >= 2 else f"⚡ Breakout ({consistency_5pct}/{max(min(len(q_moves), 4), 1)} Qtrs)"
 
         # Option setup takeaway and quantitative decision setup
         strike_setup = get_fno_strike_setup(base_spot, vol, sym)
@@ -1325,7 +1330,13 @@ def get_fno_5pct_movers_data(force_refresh: bool = False) -> Dict[str, Any]:
             "option_play": option_play,
             "avg_abs_4q": avg_abs,
             "avg_dir_4q": avg_dir,
+            "avg_abs_8q": avg_abs_8q,
+            "avg_dir_8q": avg_dir_8q,
+            "avg_abs_12q": avg_abs_12q,
+            "avg_dir_12q": avg_dir_12q,
+            "quarters_available": len(q_moves),
             "consistency_5pct": consistency_5pct,
+            "consistency_5pct_all": consistency_5pct_all,
             "consistency_label": consistency_label,
             "is_serial_mover": consistency_5pct >= 2,
             "strike_setup": strike_setup,
@@ -1334,7 +1345,7 @@ def get_fno_5pct_movers_data(force_refresh: bool = False) -> Dict[str, Any]:
                     "quarter": q.get("quarter", f"Q{idx+1}"),
                     "pct": q.get("pct", 0.0),
                     "date": q.get("result_date", "")
-                } for idx, q in enumerate(q_moves[:4])
+                } for idx, q in enumerate(q_moves[:12])
             ]
         })
 
