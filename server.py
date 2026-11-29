@@ -261,6 +261,14 @@ def api_broadcast_morning_news(force: bool = False):
     res = broadcast_morning_high_impact_news(force=force)
     return JSONResponse(content=res)
 
+@app.get("/googlecfdf6c55ac54d220.html")
+def google_site_verification_file():
+    return Response(
+        content="google-site-verification: googlecfdf6c55ac54d220.html",
+        media_type="text/html"
+    )
+
+
 @app.get("/robots.txt")
 def robots_txt():
     content = (
