@@ -2398,15 +2398,16 @@ def _analyze_single_shockwave(sym: str, news_map: Optional[Dict[str, List[Dict[s
         if len(bars) < 5:
             return None
 
-        latest_close = float(meta.get("regularMarketPrice") or bars[-1][0])
-        latest_high = max(bars[-1][1], latest_close)
-        latest_low = min(bars[-1][2], latest_close)
-        prev_close = bars[-2][0]
+        latest_close = float(bars[-1][0])
+        latest_high = float(bars[-1][1])
+        latest_low = float(bars[-1][2])
+        prev_close = float(bars[-2][0])
         if prev_close <= 0:
             return None
 
         today_pct = round(((latest_close - prev_close) / prev_close) * 100, 2)
-        if abs(today_pct) < 5.0:
+        # Reject split/bad-tick outliers (>35% in 1 day on F&O) and <5% routine moves
+        if abs(today_pct) < 5.0 or abs(today_pct) > 35.0:
             return None
 
         latest_vol = bars[-1][3]
@@ -2427,9 +2428,11 @@ def _analyze_single_shockwave(sym: str, news_map: Optional[Dict[str, List[Dict[s
             strong_close = close_pos_pct >= 72.0
             close_label = f"Pinned Near Day High ({close_pos_pct}%)" if strong_close else f"Faded Off High ({close_pos_pct}%)"
 
-        # News Severity Evaluation
+        # Strict Gate: ONLY show Shockwaves backed by SEVERE News + Volume + Pinned Close
         news_info = _evaluate_news_severity(sym, is_bearish, news_map or {})
         news_severity = news_info["severity"]
+        if news_severity != "SEVERE" or vol_ratio < 1.5 or not strong_close:
+            return None
 
         # 1-Year Historical Day-2 Continuation Backtest
         past_shock_count = 0
