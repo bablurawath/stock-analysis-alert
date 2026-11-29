@@ -276,15 +276,15 @@ def api_broadcast_morning_news(force: bool = False):
     res = broadcast_morning_high_impact_news(force=force)
     return JSONResponse(content=res)
 
-@app.get("/googlecfdf6c55ac54d220.html")
+@app.api_route("/googlecfdf6c55ac54d220.html", methods=["GET", "HEAD"])
 def google_site_verification_file():
     return Response(
         content="google-site-verification: googlecfdf6c55ac54d220.html",
-        media_type="text/html"
+        media_type="text/html; charset=utf-8"
     )
 
 
-@app.get("/robots.txt")
+@app.api_route("/robots.txt", methods=["GET", "HEAD"])
 def robots_txt():
     content = (
         "User-agent: *\n"
@@ -292,10 +292,10 @@ def robots_txt():
         "Disallow: /api/admin/\n"
         "Sitemap: https://stock-analysis-alert.onrender.com/sitemap.xml\n"
     )
-    return Response(content=content, media_type="text/plain")
+    return Response(content=content, media_type="text/plain; charset=utf-8")
 
 
-@app.get("/sitemap.xml")
+@app.api_route("/sitemap.xml", methods=["GET", "HEAD"])
 def sitemap_xml():
     today_iso = datetime.now(timezone(timedelta(hours=5, minutes=30))).strftime("%Y-%m-%d")
     xml = (
@@ -309,15 +309,15 @@ def sitemap_xml():
         '  </url>\n'
         '</urlset>\n'
     )
-    return Response(content=xml, media_type="application/xml")
+    return Response(content=xml, media_type="application/xml; charset=utf-8")
 
 
-@app.get("/health")
+@app.api_route("/health", methods=["GET", "HEAD"])
 def health():
     return {"status": "ok", "app": APP_TITLE, "timestamp": datetime.now().isoformat()}
 
 # Serve React 18 SPA
-@app.get("/")
+@app.api_route("/", methods=["GET", "HEAD"])
 def serve_react_app():
     return FileResponse(TEMPLATE_FILE)
 
