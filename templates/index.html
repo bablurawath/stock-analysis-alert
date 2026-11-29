@@ -458,10 +458,15 @@
         // ====================================================================
         // 3. ULTRA-SIMPLE STOCK CARD WITH DELIVERY & WHALE ACTIVITY
         // ====================================================================
-        function StockCard({ item, onSelect }) {
+        function StockCard({ item, onSelect, globalQWindow = 4 }) {
             const [liveCeAsk, setLiveCeAsk] = useState('');
             const [livePeAsk, setLivePeAsk] = useState('');
             const [showDeepAnalytics, setShowDeepAnalytics] = useState(false);
+            const [cardQWindow, setCardQWindow] = useState(globalQWindow);
+
+            useEffect(() => {
+                setCardQWindow(globalQWindow);
+            }, [globalQWindow]);
 
             const badgeClass = item.sentiment === 'BULLISH'
                 ? 'badge-bullish'
@@ -948,31 +953,55 @@
                             </div>
                         )}
 
-                        {/* 5. Historical 4-Quarter True Moves Strip */}
-                        {item.earnings_volatility && item.earnings_volatility.quarter_moves && item.earnings_volatility.quarter_moves.length > 0 && (
-                            <div className="bg-gray-900/40 rounded-xl p-2.5 border border-gray-800 mb-3">
-                                <div className="flex items-center justify-between text-[11px] mb-1.5 font-medium">
-                                    <span className="text-gray-400 flex items-center space-x-1.5">
-                                        <i className="fa-solid fa-clock-rotate-left text-amber-400 text-xs"></i>
-                                        <span>Past 4Q Reaction Moves</span>
-                                    </span>
-                                    <button onClick={() => onSelect(item)} className="text-[10px] text-amber-400 hover:text-amber-300 font-bold flex items-center space-x-1 transition">
-                                        <span>360° Hourly Breakdown</span>
-                                        <i className="fa-solid fa-chevron-right text-[8px]"></i>
-                                    </button>
-                                </div>
-                                <div className="grid grid-cols-4 gap-1 text-center font-mono">
-                                    {item.earnings_volatility.quarter_moves.slice(0, 4).map((q, idx) => (
-                                        <div key={idx} className="bg-gray-950 p-1.5 rounded border border-gray-800/80" title={`${q.quarter || 'Q' + (idx + 1)}: ${q.timing || 'Reaction'} on ${q.result_date}`}>
-                                            <span className="text-[9px] text-gray-500 block truncate">{q.quarter || `Q${idx + 1}`}</span>
-                                            <span className={`font-extrabold text-[11px] block mt-0.5 ${q.pct >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                                                {q.pct > 0 ? `+${q.pct}%` : `${q.pct}%`}
+                        {/* 5. Historical 4Q / 8Q / 12Q True Moves Strip */}
+                        {item.earnings_volatility && item.earnings_volatility.quarter_moves && item.earnings_volatility.quarter_moves.length > 0 && (() => {
+                            const ev = item.earnings_volatility;
+                            const allMoves = ev.quarter_moves || [];
+                            const sliced = allMoves.slice(0, cardQWindow);
+                            const selAvg = cardQWindow === 12
+                                ? (ev.avg_abs_12q ?? ev.avg_abs_move)
+                                : (cardQWindow === 8 ? (ev.avg_abs_8q ?? ev.avg_abs_move) : (ev.avg_abs_4q ?? ev.avg_abs_move));
+                            return (
+                                <div className="bg-gray-900/40 rounded-xl p-2.5 border border-gray-800 mb-3">
+                                    <div className="flex items-center justify-between text-[11px] mb-1.5 font-medium flex-wrap gap-1">
+                                        <div className="flex items-center space-x-1.5">
+                                            <span className="text-gray-400 flex items-center space-x-1">
+                                                <i className="fa-solid fa-clock-rotate-left text-amber-400 text-xs"></i>
+                                                <span>Past {sliced.length}Q</span>
                                             </span>
+                                            <span className="text-[10px] font-mono font-bold text-amber-300 bg-amber-500/15 px-1.5 py-0.5 rounded border border-amber-500/30">
+                                                Avg: ±{selAvg}%
+                                            </span>
+                                            <div className="inline-flex rounded bg-gray-950 p-0.5 border border-gray-800 text-[9px] font-mono">
+                                                {[4, 8, 12].map(w => (
+                                                    <button
+                                                        key={w}
+                                                        type="button"
+                                                        onClick={() => setCardQWindow(w)}
+                                                        className={`px-1.5 py-0.5 rounded font-bold transition ${cardQWindow === w ? 'bg-amber-500 text-black' : 'text-gray-400 hover:text-white'}`}>
+                                                        {w}Q
+                                                    </button>
+                                                ))}
+                                            </div>
                                         </div>
-                                    ))}
+                                        <button onClick={() => onSelect(item)} className="text-[10px] text-amber-400 hover:text-amber-300 font-bold flex items-center space-x-1 transition">
+                                            <span>360°</span>
+                                            <i className="fa-solid fa-chevron-right text-[8px]"></i>
+                                        </button>
+                                    </div>
+                                    <div className="grid grid-cols-4 gap-1 text-center font-mono">
+                                        {sliced.map((q, idx) => (
+                                            <div key={idx} className="bg-gray-950 p-1.5 rounded border border-gray-800/80" title={`${q.quarter || 'Q' + (idx + 1)}: ${q.timing || 'Reaction'} on ${q.result_date}`}>
+                                                <span className="text-[9px] text-gray-500 block truncate">{q.quarter || `Q${idx + 1}`}</span>
+                                                <span className={`font-extrabold text-[11px] block mt-0.5 ${q.pct >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                                    {q.pct > 0 ? `+${q.pct}%` : `${q.pct}%`}
+                                                </span>
+                                            </div>
+                                        ))}
+                                    </div>
                                 </div>
-                            </div>
-                        )}
+                            );
+                        })()}
 
                         {/* 6. Compact AI Takeaway */}
                         <div className="text-xs text-gray-400 bg-gray-950/40 p-2.5 rounded-xl border border-gray-800/60 mb-3 leading-relaxed">
@@ -2689,6 +2718,8 @@
             const [broadcasting3Day, setBroadcasting3Day] = useState(false);
             const [broadcastingBoth, setBroadcastingBoth] = useState(false);
             const [viewMode, setViewMode] = useState('CARDS');
+            const [quarterWindow, setQuarterWindow] = useState(4);
+            const [minAvgFilter, setMinAvgFilter] = useState(0);
 
             const handleBroadcastTodayAndTomorrow = async () => {
                 setBroadcastingBoth(true);
@@ -2982,12 +3013,17 @@
                         (item.subject || '').toLowerCase().includes(searchTerm.toLowerCase());
 
                     if (!matchesSearch) return false;
+                    if (minAvgFilter > 0) {
+                        const ev = item.earnings_volatility || {};
+                        const selAvg = quarterWindow === 12 ? (ev.avg_abs_12q ?? ev.avg_abs_move ?? 0) : (quarterWindow === 8 ? (ev.avg_abs_8q ?? ev.avg_abs_move ?? 0) : (ev.avg_abs_4q ?? ev.avg_abs_move ?? 0));
+                        if (selAvg < minAvgFilter) return false;
+                    }
                     if (activeFilter === 'WHALES') return (item.delivery_pct || 0) >= 60;
                     if (activeFilter === 'BULLISH') return item.sentiment === 'BULLISH';
                     if (activeFilter === 'BEARISH') return item.sentiment === 'BEARISH';
                     return true;
                 });
-            }, [items, fnoResults, searchTerm, activeFilter]);
+            }, [items, fnoResults, tomorrowFnoData, searchTerm, activeFilter, quarterWindow, minAvgFilter]);
 
             const filteredAccumulation = useMemo(() => {
                 return accumulationStocks.filter(item => {
@@ -3605,10 +3641,34 @@
                                 </div>
                             ) : (
                                 <div className="space-y-4">
-                                    <div className="flex items-center justify-between">
-                                        <span className="text-xs text-gray-400 font-mono">
-                                            Showing <strong className="text-white">{filteredItems.length}</strong> stock(s)
-                                        </span>
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <div className="flex items-center space-x-2 flex-wrap gap-y-1">
+                                            <span className="text-xs text-gray-400 font-mono">
+                                                Showing <strong className="text-white">{filteredItems.length}</strong> stock(s)
+                                            </span>
+                                            <div className="inline-flex rounded-xl bg-gray-900/90 p-1 border border-gray-800 text-[11px] font-mono">
+                                                {[4, 8, 12].map(w => (
+                                                    <button
+                                                        key={w}
+                                                        type="button"
+                                                        onClick={() => setQuarterWindow(w)}
+                                                        className={`px-2.5 py-0.5 rounded-lg font-bold transition ${quarterWindow === w ? 'bg-amber-500 text-black shadow' : 'text-gray-400 hover:text-white'}`}>
+                                                        {w}Q Avg
+                                                    </button>
+                                                ))}
+                                            </div>
+                                            <div className="inline-flex rounded-xl bg-gray-900/90 p-1 border border-gray-800 text-[11px] font-mono">
+                                                {[{val: 0, lbl: 'All'}, {val: 4, lbl: '≥4% Avg'}, {val: 5, lbl: '≥5% Avg'}].map(f => (
+                                                    <button
+                                                        key={f.val}
+                                                        type="button"
+                                                        onClick={() => setMinAvgFilter(f.val)}
+                                                        className={`px-2.5 py-0.5 rounded-lg font-bold transition ${minAvgFilter === f.val ? 'bg-emerald-600 text-white shadow' : 'text-gray-400 hover:text-white'}`}>
+                                                        {f.lbl}
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        </div>
                                         <div className="inline-flex rounded-xl bg-gray-900/90 p-1 border border-gray-800">
                                             <button
                                                 type="button"
@@ -3632,7 +3692,7 @@
                                                     <tr className="border-b border-gray-800 bg-gray-950/90 text-[10px] uppercase tracking-wider text-gray-400 font-mono">
                                                         <th className="py-3 px-4">Stock / CMP</th>
                                                         <th className="py-3 px-3">Signal</th>
-                                                        <th className="py-3 px-3">4Q Avg</th>
+                                                        <th className="py-3 px-3">{quarterWindow}Q Avg</th>
                                                         <th className="py-3 px-3">IVP / IVBP</th>
                                                         <th className="py-3 px-3">Best DTE Strike</th>
                                                         <th className="py-3 px-3">PCR &amp; Walls</th>
@@ -3648,7 +3708,10 @@
                                                         const pcr = s.institutional_pcr || {};
                                                         const dte = s.dte_optimizer || {};
                                                         const lbc = s.live_broker_check || {};
-                                                        const avg4q = item.earnings_volatility ? item.earnings_volatility.avg_abs_move : '—';
+                                                        const ev = item.earnings_volatility || {};
+                                                        const avgSelected = item.earnings_volatility
+                                                            ? (quarterWindow === 12 ? (ev.avg_abs_12q ?? ev.avg_abs_move) : (quarterWindow === 8 ? (ev.avg_abs_8q ?? ev.avg_abs_move) : (ev.avg_abs_4q ?? ev.avg_abs_move)))
+                                                            : '—';
                                                         return (
                                                             <tr key={item.id} className="hover:bg-gray-900/60 transition">
                                                                 <td className="py-3 px-4">
@@ -3665,7 +3728,7 @@
                                                                     </span>
                                                                 </td>
                                                                 <td className="py-3 px-3 font-mono font-bold text-amber-300">
-                                                                    {avg4q !== '—' ? `±${avg4q}%` : '—'}
+                                                                    {avgSelected !== '—' ? `±${avgSelected}%` : '—'}
                                                                 </td>
                                                                 <td className="py-3 px-3 font-mono text-[11px]">
                                                                     {iv.ivp_pct !== undefined ? (
@@ -3705,7 +3768,7 @@
                                     ) : (
                                         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                                             {filteredItems.map(item => (
-                                                <StockCard key={item.id} item={item} onSelect={setSelectedItem} />
+                                                <StockCard key={item.id} item={item} onSelect={setSelectedItem} globalQWindow={quarterWindow} />
                                             ))}
                                         </div>
                                     )}

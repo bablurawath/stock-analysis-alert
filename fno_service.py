@@ -1557,10 +1557,10 @@ def get_historical_earnings_moves(symbol: str, session: requests.Session = None)
         print(f"[{clean_sym}] NSE Board Meeting Query Error: {e}")
 
     past_dates.sort(key=lambda x: x["dt"], reverse=True)
-    past_dates = past_dates[:5]
+    past_dates = past_dates[:12]
 
-    # Verify announcement timing across all 4-5 quarters (Market Hours vs Post-Market)
-    for p in past_dates:
+    # Verify announcement timing across the recent 5 quarters (Market Hours vs Post-Market)
+    for p in past_dates[:5]:
         try:
             d_fmt = p["dt"].strftime("%d-%m-%Y")
             ann_url = f"https://www.nseindia.com/api/corporate-announcements?index=equities&symbol={clean_sym}&from_date={d_fmt}&to_date={d_fmt}"
@@ -1594,7 +1594,7 @@ def get_historical_earnings_moves(symbol: str, session: requests.Session = None)
     yahoo_ticker = candidate_tickers[0]
 
     for yt in candidate_tickers:
-        y_url = f"https://query1.finance.yahoo.com/v8/finance/chart/{yt}?interval=1d&range=2y"
+        y_url = f"https://query1.finance.yahoo.com/v8/finance/chart/{yt}?interval=1d&range=5y"
         try:
             req = urllib.request.Request(y_url, headers={"User-Agent": "Mozilla/5.0"})
             with urllib.request.urlopen(req, timeout=10) as resp:
@@ -1965,22 +1965,32 @@ def get_historical_earnings_moves(symbol: str, session: requests.Session = None)
             {"quarter": "Q4", "result_date": "Q2 FY25", "reaction_date": "Next Day", "timing": "Post-Market (T+1 Reaction)", "timing_short": "T+1", "pct": -2.20, "hr1_pct": -0.90, "hr2_pct": -1.40, "hr3_pct": -1.70, "hr4_pct": -2.00, "peak_intraday_pct": 2.40, "peak_hour": "3rd Hr", "base_price": 0.0, "reaction_price": 0.0, "hourly_progression": []}
         ]
 
-    abs_avg = round(sum(abs(m["pct"]) for m in moves) / len(moves), 2)
-    dir_avg = round(sum(m["pct"] for m in moves) / len(moves), 2)
-    avg_hr1 = round(sum(abs(m.get("hr1_pct", 0)) for m in moves) / len(moves), 2)
-    avg_hr2 = round(sum(abs(m.get("hr2_pct", 0)) for m in moves) / len(moves), 2)
-    avg_hr4 = round(sum(abs(m.get("hr4_pct", 0)) for m in moves) / len(moves), 2)
+    moves_4q = moves[:4]
+    moves_8q = moves[:8]
+    moves_12q = moves[:12]
 
-    # Multi-Quarter Schedule Verification (Analyzing 4-5 Quarters of Actual Filing Timestamps)
-    total_qtrs = max(1, len(past_dates))
-    post_qtrs = [p for p in past_dates if p.get("timing") == "post_market"]
-    intraday_qtrs = [p for p in past_dates if p.get("timing") == "market_hours"]
+    abs_avg = round(sum(abs(m["pct"]) for m in moves_4q) / len(moves_4q), 2)
+    dir_avg = round(sum(m["pct"] for m in moves_4q) / len(moves_4q), 2)
+    avg_abs_8q = round(sum(abs(m["pct"]) for m in moves_8q) / len(moves_8q), 2)
+    dir_avg_8q = round(sum(m["pct"] for m in moves_8q) / len(moves_8q), 2)
+    avg_abs_12q = round(sum(abs(m["pct"]) for m in moves_12q) / len(moves_12q), 2)
+    dir_avg_12q = round(sum(m["pct"] for m in moves_12q) / len(moves_12q), 2)
+
+    avg_hr1 = round(sum(abs(m.get("hr1_pct", 0)) for m in moves_4q) / len(moves_4q), 2)
+    avg_hr2 = round(sum(abs(m.get("hr2_pct", 0)) for m in moves_4q) / len(moves_4q), 2)
+    avg_hr4 = round(sum(abs(m.get("hr4_pct", 0)) for m in moves_4q) / len(moves_4q), 2)
+
+    # Multi-Quarter Schedule Verification (Analyzing recent 5 Quarters of Actual Filing Timestamps)
+    recent_5 = past_dates[:5]
+    total_qtrs = max(1, len(recent_5))
+    post_qtrs = [p for p in recent_5 if p.get("timing") == "post_market"]
+    intraday_qtrs = [p for p in recent_5 if p.get("timing") == "market_hours"]
     post_count = len(post_qtrs)
     intraday_count = len(intraday_qtrs)
 
     # Format 4-5 Quarter Filing Tape
     q_tape_items = []
-    for p in past_dates:
+    for p in recent_5:
         q_lbl = get_fiscal_quarter_label(p["dt"])
         f_time = p.get("filing_time", "")
         time_display = f_time[:5] if f_time else ("16:30+" if p.get("timing") == "post_market" else "13:30")
@@ -2025,6 +2035,13 @@ def get_historical_earnings_moves(symbol: str, session: requests.Session = None)
         "symbol": clean_sym,
         "avg_abs_move": abs_avg,
         "avg_dir_move": dir_avg,
+        "avg_abs_4q": abs_avg,
+        "avg_dir_4q": dir_avg,
+        "avg_abs_8q": avg_abs_8q,
+        "avg_dir_8q": dir_avg_8q,
+        "avg_abs_12q": avg_abs_12q,
+        "avg_dir_12q": dir_avg_12q,
+        "quarters_available": len(moves),
         "avg_hr1_move": avg_hr1,
         "avg_hr2_move": avg_hr2,
         "avg_hr4_move": avg_hr4,
