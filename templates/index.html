@@ -2397,7 +2397,7 @@
                         <div className="mt-2.5 px-3 py-2 rounded-xl bg-blue-950/30 border border-blue-800/40 text-[11px] text-blue-200 flex items-center justify-between flex-wrap gap-2">
                             <span>
                                 <i className="fa-solid fa-circle-info text-blue-400 mr-1.5"></i>
-                                <strong>Watchlist Preview:</strong> Strikes &amp; 15-Sec Limits below use Last Qtr Spot + Estimated Next Result DTE. On <strong>Result Day</strong>, open <strong>F&amp;O Today</strong> / <strong>Tomorrow F&amp;O</strong> for live CMP &amp; exact DTE updates.
+                                <strong>Watchlist:</strong> Displays real NSE-announced Result Dates when filed (no guessed dates). Check <strong>Tomorrow F&amp;O</strong> (evening before) &amp; <strong>F&amp;O Today</strong> (result morning) for live CMP, exact DTE &amp; 15-Sec Limits.
                             </span>
                         </div>
                     </div>
@@ -2424,7 +2424,7 @@
                                         <th className="py-3 px-3">Consistency</th>
                                         <th className="py-3 px-3">Signal</th>
                                         <th className="py-3 px-3">IVP / IVBP</th>
-                                        <th className="py-3 px-3">Est. Next DTE Strike</th>
+                                        <th className="py-3 px-3">Best DTE Strike</th>
                                         <th className="py-3 px-3">15-Sec Limit (Ref)</th>
                                         <th className="py-3 px-4 text-right">360°</th>
                                     </tr>
@@ -2441,8 +2441,10 @@
                                                 <td className="py-3 px-4">
                                                     <div className="font-mono font-black text-blue-300">{item.symbol}</div>
                                                     <div className="text-[11px] font-mono text-gray-300">Ref: ₹{item.base_spot ? Number(item.base_spot).toLocaleString('en-IN') : '—'}</div>
-                                                    {item.est_next_result_date && (
-                                                        <div className="text-[10px] font-mono text-gray-500">Est. Next: {item.est_next_result_date}</div>
+                                                    {item.has_announced_result && item.next_result_date ? (
+                                                        <div className="text-[10px] font-mono text-emerald-400">📅 Result: {item.next_result_date}</div>
+                                                    ) : (
+                                                        <div className="text-[10px] font-mono text-gray-500">⏳ Awaiting NSE Notice</div>
                                                     )}
                                                 </td>
                                                 <td className={`py-3 px-3 font-mono font-black ${item.is_bullish ? 'text-emerald-400' : 'text-rose-400'}`}>
@@ -2471,8 +2473,17 @@
                                                     ) : '—'}
                                                 </td>
                                                 <td className="py-3 px-3 font-mono text-[11px]">
-                                                    <div className="text-white font-bold">{dte.best_strikes_label || s.strikes_label || '—'}</div>
-                                                    {dte.dte_days && <div className="text-[10px] text-indigo-300">{dte.best_tier_name} (~{dte.dte_days}d Next Qtr)</div>}
+                                                    {item.has_announced_result ? (
+                                                        <div>
+                                                            <div className="text-white font-bold">{dte.best_strikes_label || s.strikes_label || '—'}</div>
+                                                            {dte.dte_days && <div className="text-[10px] text-indigo-300">{dte.best_tier_name} ({dte.dte_days}d DTE)</div>}
+                                                        </div>
+                                                    ) : (
+                                                        <div>
+                                                            <div className="text-gray-400 font-semibold">On Result Notice</div>
+                                                            <div className="text-[10px] text-gray-500">Live in Tomorrow / Today</div>
+                                                        </div>
+                                                    )}
                                                 </td>
                                                 <td className="py-3 px-3 font-mono text-[11px]">
                                                     {lbc.safe_edge_prem ? (
