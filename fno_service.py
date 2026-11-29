@@ -1229,9 +1229,11 @@ def get_fno_5pct_movers_data(force_refresh: bool = False) -> Dict[str, Any]:
                 if now_ts - mtime < 14400:
                     with open(FNO_5PCT_FILE, "r", encoding="utf-8") as f:
                         data = json.load(f)
-                        _CACHE_5PCT_MOVERS = data
-                        _CACHE_5PCT_TIMESTAMP = mtime
-                        return data
+                        movers_list = data.get("movers", [])
+                        if movers_list and "avg_abs_8q" in movers_list[0]:
+                            _CACHE_5PCT_MOVERS = data
+                            _CACHE_5PCT_TIMESTAMP = mtime
+                            return data
             except Exception:
                 pass
 
