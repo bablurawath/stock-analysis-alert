@@ -15,6 +15,7 @@ GEMINI_API_KEY = GEMINI_API_KEYS[0] if GEMINI_API_KEYS else ""
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "").strip()
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "").strip()
+ADMIN_SECRET = os.getenv("ADMIN_SECRET", "").strip()
 
 # App Branding / Notification Header Title
 APP_TITLE = os.getenv("APP_TITLE", "STOCK MARKET ALERT").strip()

@@ -1,11 +1,12 @@
 import os
+import secrets
 import sys
 import threading
 import time
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from typing import Optional
-from fastapi import FastAPI
+from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
@@ -18,7 +19,8 @@ if sys.platform == "win32":
 from config import (
     POLL_INTERVAL,
     DEFAULT_WATCHLIST,
-    APP_TITLE
+    APP_TITLE,
+    ADMIN_SECRET
 )
 from main import load_seen_ids, process_cycle
 from database import get_recent_announcements, save_announcement
@@ -197,8 +199,21 @@ def api_broadcast_fno_last_quarter():
     res = broadcast_last_quarter_fno_report()
     return JSONResponse(content=res)
 
+def _require_admin(x_admin_key: Optional[str] = None, key: Optional[str] = None):
+    if not ADMIN_SECRET:
+        raise HTTPException(status_code=503, detail="Admin access is disabled (ADMIN_SECRET env var not set)")
+    provided = (x_admin_key or key or "").strip()
+    if not provided or not secrets.compare_digest(provided, ADMIN_SECRET):
+        raise HTTPException(status_code=401, detail="Unauthorized: Invalid admin key")
+
+
 @app.get("/api/admin/export-fno-csv")
-def api_admin_export_fno_csv(force: bool = False):
+def api_admin_export_fno_csv(
+    force: bool = False,
+    x_admin_key: Optional[str] = Header(default=None),
+    key: Optional[str] = None
+):
+    _require_admin(x_admin_key=x_admin_key, key=key)
     csv_content = generate_all_fno_csv(force_refresh=force)
     return Response(
         content=csv_content,
