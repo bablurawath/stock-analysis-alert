@@ -2397,7 +2397,7 @@
                         <div className="mt-2.5 px-3 py-2 rounded-xl bg-blue-950/30 border border-blue-800/40 text-[11px] text-blue-200 flex items-center justify-between flex-wrap gap-2">
                             <span>
                                 <i className="fa-solid fa-circle-info text-blue-400 mr-1.5"></i>
-                                <strong>Watchlist:</strong> Displays real NSE-announced Result Dates when filed (no guessed dates). Check <strong>Tomorrow F&amp;O</strong> (evening before) &amp; <strong>F&amp;O Today</strong> (result morning) for live CMP, exact DTE &amp; 15-Sec Limits.
+                                <strong>Historical Watchlist:</strong> Live Strike Prices, exact DTE, IVP &amp; 15-Sec Limits are calculated automatically on the evening before (<strong>Tomorrow F&amp;O</strong>) and morning of (<strong>F&amp;O Today</strong>) Result Day using live CMP.
                             </span>
                         </div>
                     </div>
@@ -2418,34 +2418,23 @@
                             <table className="w-full text-left text-xs border-collapse">
                                 <thead>
                                     <tr className="border-b border-gray-800 bg-gray-950/90 text-[10px] uppercase tracking-wider text-gray-400 font-mono">
-                                        <th className="py-3 px-4">F&amp;O Stock / Ref Spot</th>
+                                        <th className="py-3 px-4">F&amp;O Stock / Last Spot</th>
                                         <th className="py-3 px-3">Last Qtr</th>
                                         <th className="py-3 px-3">{qWindow}Q Avg</th>
                                         <th className="py-3 px-3">Consistency</th>
-                                        <th className="py-3 px-3">Signal</th>
-                                        <th className="py-3 px-3">IVP / IVBP</th>
-                                        <th className="py-3 px-3">Best DTE Strike</th>
-                                        <th className="py-3 px-3">15-Sec Limit (Ref)</th>
+                                        <th className="py-3 px-3">Historical Edge</th>
                                         <th className="py-3 px-4 text-right">360°</th>
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-gray-800/70">
                                     {filteredMovers.map(item => {
                                         const s = item.strike_setup || {};
-                                        const iv = s.iv_analytics || {};
-                                        const dte = s.dte_optimizer || {};
-                                        const lbc = s.live_broker_check || {};
                                         const selAvg = getAvgForWindow(item, qWindow);
                                         return (
                                             <tr key={item.symbol} className="hover:bg-gray-900/60 transition">
                                                 <td className="py-3 px-4">
                                                     <div className="font-mono font-black text-blue-300">{item.symbol}</div>
-                                                    <div className="text-[11px] font-mono text-gray-300">Ref: ₹{item.base_spot ? Number(item.base_spot).toLocaleString('en-IN') : '—'}</div>
-                                                    {item.has_announced_result && item.next_result_date ? (
-                                                        <div className="text-[10px] font-mono text-emerald-400">📅 Result: {item.next_result_date}</div>
-                                                    ) : (
-                                                        <div className="text-[10px] font-mono text-gray-500">⏳ Awaiting NSE Notice</div>
-                                                    )}
+                                                    <div className="text-[11px] font-mono text-gray-400">₹{item.base_spot ? Number(item.base_spot).toLocaleString('en-IN') : '—'} ({item.result_date || item.quarter})</div>
                                                 </td>
                                                 <td className={`py-3 px-3 font-mono font-black ${item.is_bullish ? 'text-emerald-400' : 'text-rose-400'}`}>
                                                     {item.spot_pct > 0 ? `+${item.spot_pct}%` : `${item.spot_pct}%`}
@@ -2464,34 +2453,6 @@
                                                     }`}>
                                                         {s.decision_pill || '—'}
                                                     </span>
-                                                </td>
-                                                <td className="py-3 px-3 font-mono text-[11px]">
-                                                    {iv.ivp_pct !== undefined ? (
-                                                        <span className={iv.color === 'emerald' ? 'text-emerald-300' : (iv.color === 'rose' ? 'text-rose-300' : 'text-amber-300')}>
-                                                            {iv.ivp_pct}% | ±{iv.ivbp_pct}%
-                                                        </span>
-                                                    ) : '—'}
-                                                </td>
-                                                <td className="py-3 px-3 font-mono text-[11px]">
-                                                    {item.has_announced_result ? (
-                                                        <div>
-                                                            <div className="text-white font-bold">{dte.best_strikes_label || s.strikes_label || '—'}</div>
-                                                            {dte.dte_days && <div className="text-[10px] text-indigo-300">{dte.best_tier_name} ({dte.dte_days}d DTE)</div>}
-                                                        </div>
-                                                    ) : (
-                                                        <div>
-                                                            <div className="text-gray-400 font-semibold">On Result Notice</div>
-                                                            <div className="text-[10px] text-gray-500">Live in Tomorrow / Today</div>
-                                                        </div>
-                                                    )}
-                                                </td>
-                                                <td className="py-3 px-3 font-mono text-[11px]">
-                                                    {lbc.safe_edge_prem ? (
-                                                        <div>
-                                                            <span><strong className="text-emerald-300">≤₹{lbc.safe_edge_prem}</strong> / <span className="text-rose-300">&gt;₹{lbc.max_parity_prem}</span></span>
-                                                            <div className="text-[9px] text-gray-500">Live CMP on Result Day</div>
-                                                        </div>
-                                                    ) : '—'}
                                                 </td>
                                                 <td className="py-3 px-4 text-right">
                                                     <button

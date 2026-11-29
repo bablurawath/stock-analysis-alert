@@ -1270,35 +1270,6 @@ def get_fno_5pct_movers_data(force_refresh: bool = False) -> Dict[str, Any]:
             except Exception:
                 vol_map[s] = None
 
-    # Check official NSE Board Meetings for real company-announced upcoming result dates (next 45 days)
-    upcoming_bm: Dict[str, datetime.date] = {}
-    try:
-        ist = timezone(timedelta(hours=5, minutes=30))
-        now_ist = dt_cls.now(ist)
-        from_s = now_ist.strftime("%d-%m-%Y")
-        to_s = (now_ist + timedelta(days=45)).strftime("%d-%m-%Y")
-        sess = requests.Session()
-        sess.headers.update(NSE_HEADERS)
-        try:
-            sess.get("https://www.nseindia.com", verify=False, timeout=8)
-        except Exception:
-            pass
-        r_bm = sess.get(
-            f"https://www.nseindia.com/api/corporate-board-meetings?index=equities&from_date={from_s}&to_date={to_s}",
-            verify=False,
-            timeout=12
-        )
-        if r_bm.status_code == 200:
-            for it in r_bm.json():
-                s_bm = (it.get("bm_symbol") or "").strip().upper()
-                purp = (it.get("bm_purpose", "") + " " + it.get("bm_desc", "")).lower()
-                if s_bm in NSE_FNO_SYMBOLS and "result" in purp and s_bm not in upcoming_bm:
-                    parsed_bm = _parse_nse_bm_date(it.get("bm_date") or "")
-                    if parsed_bm and parsed_bm.date() >= now_ist.date():
-                        upcoming_bm[s_bm] = parsed_bm.date()
-    except Exception:
-        pass
-
     enriched_movers = []
     for r in raw_movers:
         sym = r.get("Symbol", "")
@@ -1330,17 +1301,8 @@ def get_fno_5pct_movers_data(force_refresh: bool = False) -> Dict[str, Any]:
         consistency_5pct_all = sum(1 for q in q_moves[:12] if abs(q.get("pct", 0.0)) >= 5.0)
         consistency_label = f"⭐ {consistency_5pct}/{max(min(len(q_moves), 4), 1)} Qtrs ≥5%" if consistency_5pct >= 2 else f"⚡ Breakout ({consistency_5pct}/{max(min(len(q_moves), 4), 1)} Qtrs)"
 
-        # Only use real NSE-announced Result Date when the company has filed a Board Meeting notice
-        announced_dt = upcoming_bm.get(sym)
-        if announced_dt is not None:
-            est_next_str = announced_dt.strftime("%d-%b-%Y")
-            has_announced_result = True
-            exact_dte = get_days_to_monthly_expiry(ref_date=announced_dt)
-            strike_setup = get_fno_strike_setup(base_spot, vol, sym, dte_override=exact_dte)
-        else:
-            est_next_str = ""
-            has_announced_result = False
-            strike_setup = get_fno_strike_setup(base_spot, vol, sym)
+        # Historical edge summary only; live DTE strikes & 15-Sec Limits are computed evening-before & on Result Day
+        strike_setup = get_fno_strike_setup(base_spot, vol, sym)
         if is_bullish:
             option_play = f"🚀 {atm_strike} CE exploded +{max_ce_pct:.1f}% (₹{base_ce:.1f} ➔ ₹{max_ce_px:.1f})"
             play_type = "BULLISH_RUNNER"
@@ -1353,10 +1315,6 @@ def get_fno_5pct_movers_data(force_refresh: bool = False) -> Dict[str, Any]:
             "company_name": f"{sym} (NSE F&O)",
             "quarter": r.get("Quarter", "Last Quarter"),
             "result_date": r.get("Result Date", ""),
-            "next_result_date": est_next_str,
-            "est_next_result_date": est_next_str,
-            "has_announced_result": has_announced_result,
-            "is_live_result_day": False,
             "reaction_date": r.get("Reaction Date", ""),
             "timing": r.get("Reaction Timing", "T+1"),
             "base_spot": base_spot,
