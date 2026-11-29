@@ -18,9 +18,21 @@
     <script src="/static/babel.min.js"
         onerror="this.onerror=null;this.src='https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.10/babel.min.js';"></script>
     <style>
+        html,
         body {
             background-color: #0b0f19;
             color: #f3f4f6;
+            overflow-x: hidden;
+            max-width: 100%;
+        }
+
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
         }
 
         .glass-panel {
@@ -78,28 +90,29 @@
         function Navbar() {
             return (
                 <header className="border-b border-gray-800 bg-gray-900/80 sticky top-0 z-50 backdrop-blur-md">
-                    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-                        <div className="flex items-center space-x-3">
-                            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-500 flex items-center justify-center font-bold text-white shadow-lg shadow-blue-500/25">
-                                <i className="fa-solid fa-bolt text-lg"></i>
+                    <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-2">
+                        <div className="flex items-center space-x-2 sm:space-x-3 min-w-0">
+                            <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-500 flex-shrink-0 flex items-center justify-center font-bold text-white shadow-lg shadow-blue-500/25">
+                                <i className="fa-solid fa-bolt text-sm sm:text-lg"></i>
                             </div>
-                            <div>
-                                <span className="font-extrabold text-lg sm:text-xl tracking-tight text-white">{APP_TITLE}</span>
+                            <div className="min-w-0">
+                                <span className="font-extrabold text-sm sm:text-xl tracking-tight text-white truncate block sm:inline">{APP_TITLE}</span>
                                 <span className="hidden sm:inline-block ml-3 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
                                     <span className="w-1.5 h-1.5 inline-block mr-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
                                     Live 60s Stream
                                 </span>
                             </div>
                         </div>
-                        <div className="flex items-center space-x-3">
-                            <a href="/api/admin/export-fno-csv" download className="inline-flex items-center space-x-1.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold shadow-md transition duration-200" title="Admin only: Download CSV of all 184+ F&O stocks with last quarter CE/PE moves">
-                                <i className="fa-solid fa-file-csv text-base"></i>
+                        <div className="flex items-center space-x-1.5 sm:space-x-3 flex-shrink-0">
+                            <a href="/api/admin/export-fno-csv" download className="inline-flex items-center space-x-1.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-sm font-bold shadow-md transition duration-200 whitespace-nowrap" title="Admin only: Download CSV of all 184+ F&O stocks with last quarter CE/PE moves">
+                                <i className="fa-solid fa-file-csv text-sm sm:text-base"></i>
                                 <span className="hidden md:inline">Admin: Download All 184 F&O CSV</span>
                                 <span className="md:hidden">184 CSV</span>
                             </a>
-                            <a href="https://t.me/krishstockalert" target="_blank" className="inline-flex items-center space-x-2 bg-gradient-to-r from-blue-600 to-blue-500 hover:from-blue-500 hover:to-blue-400 text-white px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold shadow-md transition duration-200">
-                                <i className="fa-brands fa-telegram text-base"></i>
-                                <span>Join Telegram Alerts</span>
+                            <a href="https://t.me/krishstockalert" target="_blank" className="inline-flex items-center space-x-1.5 sm:space-x-2 bg-gradient-to-r from-blue-600 to-blue-500 hover:from-blue-500 hover:to-blue-400 text-white px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-sm font-semibold shadow-md transition duration-200 whitespace-nowrap">
+                                <i className="fa-brands fa-telegram text-sm sm:text-base"></i>
+                                <span className="hidden sm:inline">Join Telegram Alerts</span>
+                                <span className="sm:hidden">Telegram</span>
                             </a>
                         </div>
                     </div>
@@ -1262,8 +1275,8 @@
             const [optDayTab, setOptDayTab] = useState('result_day');
 
             return (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-                    <div className="glass-panel w-full max-w-2xl rounded-2xl p-6 sm:p-8 max-h-[90vh] overflow-y-auto shadow-2xl border border-gray-700">
+                <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/80 backdrop-blur-sm">
+                    <div className="glass-panel w-full max-w-2xl rounded-2xl p-4 sm:p-8 max-h-[94vh] sm:max-h-[90vh] overflow-y-auto shadow-2xl border border-gray-700">
                         <div className="flex items-start justify-between border-b border-gray-800 pb-4 mb-5">
                             <div>
                                 <span className="text-xs font-bold px-2.5 py-1 rounded bg-blue-500/20 text-blue-400 border border-blue-500/30">{item.symbol}</span>
@@ -2414,58 +2427,101 @@
                             </p>
                         </div>
                     ) : viewMode === 'TABLE' ? (
-                        <div className="glass-panel rounded-2xl border border-gray-800 overflow-x-auto shadow-2xl">
-                            <table className="w-full text-left text-xs border-collapse">
-                                <thead>
-                                    <tr className="border-b border-gray-800 bg-gray-950/90 text-[10px] uppercase tracking-wider text-gray-400 font-mono">
-                                        <th className="py-3 px-4">F&amp;O Stock / Last Spot</th>
-                                        <th className="py-3 px-3">Last Qtr</th>
-                                        <th className="py-3 px-3">{qWindow}Q Avg</th>
-                                        <th className="py-3 px-3">Consistency</th>
-                                        <th className="py-3 px-3">Historical Edge</th>
-                                        <th className="py-3 px-4 text-right">360°</th>
-                                    </tr>
-                                </thead>
-                                <tbody className="divide-y divide-gray-800/70">
-                                    {filteredMovers.map(item => {
-                                        const s = item.strike_setup || {};
-                                        const selAvg = getAvgForWindow(item, qWindow);
-                                        return (
-                                            <tr key={item.symbol} className="hover:bg-gray-900/60 transition">
-                                                <td className="py-3 px-4">
-                                                    <div className="font-mono font-black text-blue-300">{item.symbol}</div>
+                        <div>
+                            {/* Mobile-friendly compact stacked list */}
+                            <div className="md:hidden space-y-2.5">
+                                {filteredMovers.map(item => {
+                                    const s = item.strike_setup || {};
+                                    const selAvg = getAvgForWindow(item, qWindow);
+                                    return (
+                                        <div key={item.symbol} className="glass-panel rounded-xl p-3 border border-gray-800 space-y-2">
+                                            <div className="flex items-start justify-between gap-2">
+                                                <div>
+                                                    <div className="font-mono font-black text-blue-300 text-sm">{item.symbol}</div>
                                                     <div className="text-[11px] font-mono text-gray-400">₹{item.base_spot ? Number(item.base_spot).toLocaleString('en-IN') : '—'} ({item.result_date || item.quarter})</div>
-                                                </td>
-                                                <td className={`py-3 px-3 font-mono font-black ${item.is_bullish ? 'text-emerald-400' : 'text-rose-400'}`}>
-                                                    {item.spot_pct > 0 ? `+${item.spot_pct}%` : `${item.spot_pct}%`}
-                                                </td>
-                                                <td className="py-3 px-3 font-mono font-extrabold text-amber-300">
-                                                    ±{selAvg}%
-                                                </td>
-                                                <td className="py-3 px-3 font-mono text-[11px] text-gray-200">
-                                                    {item.consistency_label}
-                                                </td>
-                                                <td className="py-3 px-3">
-                                                    <span className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded border ${
-                                                        s.decision_tag === 'SURESHOT' ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' :
-                                                        (s.decision_tag === 'POSITIVE' ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' :
-                                                        (s.decision_tag === 'SKIP' ? 'bg-rose-500/20 text-rose-300 border-rose-500/40' : 'bg-amber-500/20 text-amber-300 border-amber-500/30'))
-                                                    }`}>
-                                                        {s.decision_pill || '—'}
-                                                    </span>
-                                                </td>
-                                                <td className="py-3 px-4 text-right">
-                                                    <button
-                                                        onClick={() => onSelectStock(item)}
-                                                        className="px-2.5 py-1 bg-blue-600/20 hover:bg-blue-600/40 text-blue-300 border border-blue-500/30 rounded-lg text-[10px] font-bold transition">
-                                                        360° →
-                                                    </button>
-                                                </td>
-                                            </tr>
-                                        );
-                                    })}
-                                </tbody>
-                            </table>
+                                                </div>
+                                                <button
+                                                    onClick={() => onSelectStock(item)}
+                                                    className="px-2.5 py-1 bg-blue-600/20 hover:bg-blue-600/40 text-blue-300 border border-blue-500/30 rounded-lg text-[11px] font-bold flex-shrink-0">
+                                                    360° →
+                                                </button>
+                                            </div>
+                                            <div className="grid grid-cols-3 gap-2 pt-1.5 border-t border-gray-800/80 text-[11px] font-mono">
+                                                <div>
+                                                    <div className="text-[9px] text-gray-500 uppercase">Last Qtr</div>
+                                                    <div className={`font-black ${item.is_bullish ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                                        {item.spot_pct > 0 ? `+${item.spot_pct}%` : `${item.spot_pct}%`}
+                                                    </div>
+                                                </div>
+                                                <div>
+                                                    <div className="text-[9px] text-gray-500 uppercase">{qWindow}Q Avg</div>
+                                                    <div className="font-extrabold text-amber-300">±{selAvg}%</div>
+                                                </div>
+                                                <div>
+                                                    <div className="text-[9px] text-gray-500 uppercase">Edge</div>
+                                                    <div className="text-gray-200 truncate">{s.decision_pill || '—'}</div>
+                                                </div>
+                                            </div>
+                                            <div className="text-[10px] font-mono text-gray-300">{item.consistency_label}</div>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+
+                            {/* Desktop Table */}
+                            <div className="hidden md:block glass-panel rounded-2xl border border-gray-800 overflow-x-auto shadow-2xl">
+                                <table className="w-full text-left text-xs border-collapse">
+                                    <thead>
+                                        <tr className="border-b border-gray-800 bg-gray-950/90 text-[10px] uppercase tracking-wider text-gray-400 font-mono">
+                                            <th className="py-3 px-4">F&amp;O Stock / Last Spot</th>
+                                            <th className="py-3 px-3">Last Qtr</th>
+                                            <th className="py-3 px-3">{qWindow}Q Avg</th>
+                                            <th className="py-3 px-3">Consistency</th>
+                                            <th className="py-3 px-3">Historical Edge</th>
+                                            <th className="py-3 px-4 text-right">360°</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-gray-800/70">
+                                        {filteredMovers.map(item => {
+                                            const s = item.strike_setup || {};
+                                            const selAvg = getAvgForWindow(item, qWindow);
+                                            return (
+                                                <tr key={item.symbol} className="hover:bg-gray-900/60 transition">
+                                                    <td className="py-3 px-4">
+                                                        <div className="font-mono font-black text-blue-300">{item.symbol}</div>
+                                                        <div className="text-[11px] font-mono text-gray-400">₹{item.base_spot ? Number(item.base_spot).toLocaleString('en-IN') : '—'} ({item.result_date || item.quarter})</div>
+                                                    </td>
+                                                    <td className={`py-3 px-3 font-mono font-black ${item.is_bullish ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                                        {item.spot_pct > 0 ? `+${item.spot_pct}%` : `${item.spot_pct}%`}
+                                                    </td>
+                                                    <td className="py-3 px-3 font-mono font-extrabold text-amber-300">
+                                                        ±{selAvg}%
+                                                    </td>
+                                                    <td className="py-3 px-3 font-mono text-[11px] text-gray-200">
+                                                        {item.consistency_label}
+                                                    </td>
+                                                    <td className="py-3 px-3">
+                                                        <span className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded border ${
+                                                            s.decision_tag === 'SURESHOT' ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' :
+                                                            (s.decision_tag === 'POSITIVE' ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' :
+                                                            (s.decision_tag === 'SKIP' ? 'bg-rose-500/20 text-rose-300 border-rose-500/40' : 'bg-amber-500/20 text-amber-300 border-amber-500/30'))
+                                                        }`}>
+                                                            {s.decision_pill || '—'}
+                                                        </span>
+                                                    </td>
+                                                    <td className="py-3 px-4 text-right">
+                                                        <button
+                                                            onClick={() => onSelectStock(item)}
+                                                            className="px-2.5 py-1 bg-blue-600/20 hover:bg-blue-600/40 text-blue-300 border border-blue-500/30 rounded-lg text-[10px] font-bold transition">
+                                                            360° →
+                                                        </button>
+                                                    </td>
+                                                </tr>
+                                            );
+                                        })}
+                                    </tbody>
+                                </table>
+                            </div>
                         </div>
                     ) : (
                         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -3226,7 +3282,7 @@
                             </div>
 
                             {/* Popular Scans & Quick Actions */}
-                            <div className="flex items-center space-x-2 overflow-x-auto w-full md:w-auto text-xs text-gray-400">
+                            <div className="flex items-center space-x-2 overflow-x-auto no-scrollbar w-full md:w-auto text-xs text-gray-400 pb-0.5">
                                 <span className="text-[11px] font-bold text-gray-500 uppercase tracking-wide whitespace-nowrap">Popular:</span>
                                 {['APLAPOLLO', 'RELIANCE', 'TCS', 'INFY', 'HDFCBANK', 'CDSL'].map(sym => (
                                     <button
@@ -3804,8 +3860,57 @@
                                     </div>
 
                                     {viewMode === 'TABLE' ? (
-                                        <div className="glass-panel rounded-2xl border border-gray-800 overflow-x-auto shadow-2xl">
-                                            <table className="w-full text-left text-xs border-collapse">
+                                        <div>
+                                            {/* Mobile compact cards for Result-Day / Live table */}
+                                            <div className="md:hidden space-y-2.5">
+                                                {filteredItems.map(item => {
+                                                    const s = item.strike_setup || {};
+                                                    const iv = s.iv_analytics || {};
+                                                    const dte = s.dte_optimizer || {};
+                                                    const lbc = s.live_broker_check || {};
+                                                    const ev = item.earnings_volatility || {};
+                                                    const avgSelected = item.earnings_volatility
+                                                        ? (quarterWindow === 12 ? (ev.avg_abs_12q ?? ev.avg_abs_move) : (quarterWindow === 8 ? (ev.avg_abs_8q ?? ev.avg_abs_move) : (ev.avg_abs_4q ?? ev.avg_abs_move)))
+                                                        : '—';
+                                                    return (
+                                                        <div key={item.id} className="glass-panel rounded-xl p-3 border border-gray-800 space-y-2">
+                                                            <div className="flex items-start justify-between gap-2">
+                                                                <div>
+                                                                    <div className="font-mono font-black text-blue-300 text-sm">{item.symbol}</div>
+                                                                    <div className="text-[11px] font-mono text-white">CMP: ₹{item.current_price ? Number(item.current_price).toLocaleString('en-IN') : '—'}</div>
+                                                                </div>
+                                                                <button
+                                                                    onClick={() => setSelectedItem(item)}
+                                                                    className="px-2.5 py-1 bg-blue-600/20 hover:bg-blue-600/40 text-blue-300 border border-blue-500/30 rounded-lg text-[11px] font-bold flex-shrink-0">
+                                                                    360° →
+                                                                </button>
+                                                            </div>
+                                                            <div className="grid grid-cols-2 gap-2 pt-1.5 border-t border-gray-800/80 text-[11px] font-mono">
+                                                                <div>
+                                                                    <div className="text-[9px] text-gray-500 uppercase">Signal / {quarterWindow}Q Avg</div>
+                                                                    <div className="text-amber-300 font-bold">{s.decision_pill || item.sentiment} ({avgSelected !== '—' ? `±${avgSelected}%` : '—'})</div>
+                                                                </div>
+                                                                <div>
+                                                                    <div className="text-[9px] text-gray-500 uppercase">IVP / IVBP</div>
+                                                                    <div className="text-gray-200">{iv.ivp_pct !== undefined ? `${iv.ivp_pct}% | ±${iv.ivbp_pct}%` : '—'}</div>
+                                                                </div>
+                                                                <div>
+                                                                    <div className="text-[9px] text-gray-500 uppercase">Best DTE Strike</div>
+                                                                    <div className="text-white font-bold">{dte.best_strikes_label || s.strikes_label || '—'} {dte.dte_days ? `(${dte.dte_days}d)` : ''}</div>
+                                                                </div>
+                                                                <div>
+                                                                    <div className="text-[9px] text-gray-500 uppercase">15-Sec Limit</div>
+                                                                    <div>{lbc.safe_edge_prem ? <span className="text-emerald-300">≤₹{lbc.safe_edge_prem} / <span className="text-rose-300">&gt;₹{lbc.max_parity_prem}</span></span> : '—'}</div>
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+
+                                            {/* Desktop Table */}
+                                            <div className="hidden md:block glass-panel rounded-2xl border border-gray-800 overflow-x-auto shadow-2xl">
+                                                <table className="w-full text-left text-xs border-collapse">
                                                 <thead>
                                                     <tr className="border-b border-gray-800 bg-gray-950/90 text-[10px] uppercase tracking-wider text-gray-400 font-mono">
                                                         <th className="py-3 px-4">Stock / CMP</th>
@@ -3880,8 +3985,9 @@
                                                             </tr>
                                                         );
                                                     })}
-                                                </tbody>
-                                            </table>
+                                                    </tbody>
+                                                </table>
+                                            </div>
                                         </div>
                                     ) : (
                                         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
