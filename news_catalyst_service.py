@@ -1,4 +1,5 @@
 import time
+import hashlib
 import requests
 import json
 import re
@@ -18,6 +19,7 @@ urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 BASE_DIR = Path(__file__).resolve().parent
 NEWS_CACHE_FILE = BASE_DIR / "high_impact_news.json"
 NEWS_BROADCAST_LOG = BASE_DIR / "news_broadcasts.json"
+REALTIME_NEWS_LOG = BASE_DIR / "realtime_news_sent.json"
 
 NSE_HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
@@ -50,7 +52,23 @@ COMPANY_ALIASES = {
     "DIXON": "DIXON", "POLYCAB": "POLYCAB", "VOLTAS": "VOLTAS", "HAVELLS": "HAVELLS", "HAL ": "HAL",
     "BEL ": "BEL", "MAZAGON": "MAZDOCK", "IRCTC": "IRCTC", "RVNL": "RVNL", "IRFC": "IRFC",
     "PAYTM": "PAYTM", "SWIGGY": "SWIGGY", "GRASIM": "GRASIM", "HEROMOTOCO": "HEROMOTOCO",
-    "EICHER": "EICHERMOT", "BAJAJ AUTO": "BAJAJ-AUTO", "MUTHOOT": "MUTHOOTFIN", "CHOLAFIN": "CHOLAFIN"
+    "EICHER": "EICHERMOT", "BAJAJ AUTO": "BAJAJ-AUTO", "MUTHOOT": "MUTHOOTFIN", "CHOLAFIN": "CHOLAFIN",
+    # Auto, Industrials, Pharma & Consumer F&O Aliases
+    "BOSCH": "BOSCHLTD", "BOSCH INDIA": "BOSCHLTD", "SIEMENS": "SIEMENS", "CUMMINS": "CUMMINSIND",
+    "ABBOTT": "ABBOTINDIA", "ABB": "ABB", "HINDUSTAN UNILEVER": "HINDUNILVR", "HUL": "HINDUNILVR",
+    "GODREJ CONSUMER": "GODREJCP", "GODREJ PROPERTIES": "GODREJPROP", "MAHINDRA & MAHINDRA": "M&M",
+    "MAHINDRA": "M&M", "ASHOK LEYLAND": "ASHOKLEY", "BHARAT FORGE": "BHARATFORG", "TVS MOTOR": "TVSMOTOR",
+    "SONA BLW": "SONACOMS", "MOTHERSON": "MOTHERSON", "ULTRATECH": "ULTRACEMCO", "AMBUJA": "AMBUJACEM",
+    "SHREE CEMENT": "SHREECEM", "PIDILITE": "PIDILITIND", "PAGE INDUSTRIES": "PAGEIND",
+    "TATA CONSUMER": "TATACONSUM", "TATA CHEMICALS": "TATACHEM", "TATA ELXSI": "TATAELXSI",
+    "TATA COMMUNICATIONS": "TATACOMM", "BAJAJ FINSERV": "BAJAJFINSV", "SHRIRAM FINANCE": "SHRIRAMFIN",
+    "APOLLO HOSPITALS": "APOLLOHOSP", "MAX HEALTHCARE": "MAXHEALTH", "TORRENT PHARMA": "TORNTPHARM",
+    "TORRENT POWER": "TORNTPOWER", "BHARAT PETROLEUM": "BPCL", "HINDUSTAN PETROLEUM": "HINDPETRO",
+    "INDIAN OIL": "IOC", "INTERGLOBE": "INDIGO", "INDIGO": "INDIGO", "TRENT": "TRENT",
+    "INFO EDGE": "NAUKRI", "NESTLE": "NESTLEIND", "LTIMINDTREE": "LTIM", "L&T TECH": "LTTS",
+    "VARUN BEVERAGES": "VBL", "KALYAN JEWELLERS": "KALYANKJIL", "PB FINTECH": "POLICYBZR",
+    "POLICYBAZAAR": "POLICYBZR", "OBEROI REALTY": "OBEROIRLTY", "PRESTIGE": "PRESTIGE",
+    "JUBILANT": "JUBLFOOD", "UNITED SPIRITS": "MCDOWELL-N", "DELHIVERY": "DELHIVERY"
 }
 
 # High-impact catalyst trigger keywords
@@ -76,15 +94,22 @@ BULLISH_RUNNER_KEYWORDS = [
     "court relief", "dot demand", "agr", "stay", "favour", "wins case", "arbitration win",
     "acquitted", "clean chit",
     # Massive Wins & Commercials
-    "mega order", "bags order", "contract award", "awarded contract", "l1 bidder",
-    "commercial production", "joint venture", "strategic alliance", "raises", "funding", "equity infusion",
+    "mega order", "bags order", "new order", "order win", "wins order", "order book",
+    "export order", "ev order", "contract award", "awarded contract", "l1 bidder",
+    "commercial production", "capacity expansion", "expansion", "new plant", "commissioning",
+    "joint venture", "strategic alliance", "partnership", "collaboration", "tie-up", "mou",
+    "launches", "raises", "funding", "equity infusion",
+    # Earnings, Guidance & Momentum
+    "profit jumps", "profit surges", "net profit rises", "revenue jumps", "beats estimates",
+    "margin expansion", "strong growth", "guidance raised", "raises guidance", "target raised",
+    "outperform", "record high", "record profit", "record revenue",
     # Corporate Actions & Buybacks
-    "buyback at premium", "bonus issue", "special dividend", "demerger value unlocking",
+    "buyback at premium", "bonus issue", "special dividend", "dividend", "stock split", "demerger value unlocking",
     # Regulatory Clearances
-    "usfda eir", "clean clearance", "zero 483", "vld", "inspection closed",
+    "usfda eir", "clean clearance", "zero 483", "vld", "inspection closed", "regulatory approval",
     "pli scheme", "patent grant", "anti-dumping duty", "environmental clearance",
     # Ownership & Rating Upgrades
-    "global giant acquiring", "open offer at premium", "rating upgraded", "debt free", "jumps", "surges"
+    "global giant acquiring", "open offer at premium", "rating upgraded", "upgrade", "debt free", "jumps", "surges"
 ]
 
 def get_ist_now() -> datetime:
@@ -528,8 +553,9 @@ def analyze_catalyst_deep(
         "derivatives_impact": derivatives_impact
     }
 
+    stable_hash = hashlib.md5(clean_headline.encode("utf-8")).hexdigest()[:10]
     return {
-        "id": f"catalyst_{symbol}_{abs(hash(headline)) % 1000000}",
+        "id": f"catalyst_{symbol}_{stable_hash}",
         "symbol": symbol,
         "company_name": company_name,
         "is_case_study": is_case_study,
@@ -752,9 +778,10 @@ def fetch_financial_news_rss() -> List[Dict[str, Any]]:
                 title_upper = title.upper()
                 matched_sym = None
 
-                # 1. Alias lookup (e.g. Vodafone Idea -> IDEA)
+                # 1. Alias lookup (e.g. Vodafone Idea -> IDEA, Bosch -> BOSCHLTD)
                 for alias, sym in COMPANY_ALIASES.items():
-                    if alias in title_upper:
+                    clean_alias = alias.strip()
+                    if re.search(rf'(?<![A-Z0-9]){re.escape(clean_alias)}(?![A-Z0-9])', title_upper):
                         matched_sym = sym
                         break
 
@@ -980,6 +1007,103 @@ def broadcast_morning_high_impact_news(force: bool = False) -> Dict[str, Any]:
                 json.dump(log_data, f, indent=2)
         except Exception:
             pass
+        _mark_realtime_news_sent([c["id"] for c in actionable_pre_market[:6] if c.get("id")])
         return {"status": "SUCCESS", "message": f"Successfully broadcasted {len(actionable_pre_market)} actionable pre-market catalysts to Telegram"}
     else:
         return {"status": "FAILED", "message": "Failed to send Telegram alert"}
+
+
+def _load_realtime_news_sent() -> set:
+    if REALTIME_NEWS_LOG.exists():
+        try:
+            with open(REALTIME_NEWS_LOG, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                if isinstance(data, list):
+                    return set(data)
+        except Exception:
+            pass
+    return set()
+
+
+def _mark_realtime_news_sent(ids: List[str]) -> None:
+    if not ids:
+        return
+    existing = list(_load_realtime_news_sent())
+    seen_set = set(existing)
+    for item_id in ids:
+        if item_id and item_id not in seen_set:
+            existing.append(item_id)
+            seen_set.add(item_id)
+    try:
+        with open(REALTIME_NEWS_LOG, "w", encoding="utf-8") as f:
+            json.dump(existing[-500:], f, indent=2)
+    except Exception:
+        pass
+
+
+def broadcast_realtime_high_impact_news(force: bool = False) -> Dict[str, Any]:
+    """
+    Continuously broadcasts newly detected un-digested high-impact news catalysts
+    (both pre-market and live intraday breaking news) to Telegram with per-item deduplication.
+    """
+    catalysts = get_high_impact_news_catalysts(force_refresh=force, include_case_studies=False)
+    sent_ids = _load_realtime_news_sent()
+
+    fresh_items = [
+        c for c in catalysts
+        if not c.get("is_case_study")
+        and not c.get("is_digested")
+        and c.get("id")
+        and c["id"] not in sent_ids
+    ]
+
+    if not fresh_items:
+        return {"status": "NO_NEW_DATA", "message": "No new un-digested high-impact news catalysts to broadcast."}
+
+    sent_count = 0
+    newly_sent_ids: List[str] = []
+
+    for item in fresh_items[:5]:
+        sym = item["symbol"]
+        comp = item["company_name"]
+        clf = item.get("classification", {})
+        setup = item.get("option_setup", {})
+        summary = item.get("news_summary", {})
+        sentiment = item.get("sentiment_analysis", {})
+        impact = item.get("price_impact", {})
+
+        cmp = item.get("current_price", 0.0)
+        s1 = item.get("support_1", 0.0)
+        r1 = item.get("resistance_1", 0.0)
+        del_pct = item.get("delivery_pct", 50.0)
+        strikes = setup.get("strikes_display", "N/A")
+        lot_sz = setup.get("lot_size", 0)
+        phase_badge = item.get("digestion_badge", "🔥 BREAKING CATALYST")
+        source = item.get("source", "Market News")
+        url = item.get("pdf_url", "")
+
+        is_bearish = "BEARISH" in clf.get("direction", "")
+        dir_icon = "💥" if is_bearish else "🚀"
+
+        lines = [
+            f"{dir_icon} *BREAKING NEWS CATALYST: {sym}* ({comp[:28]})",
+            f"🏷️ _{phase_badge}_ | 📰 _{source}_",
+            f"📋 *Headline*: {item.get('headline', '')}",
+            f"🧠 *Sentiment*: *{sentiment.get('rating', 'Active')}* | Trigger: _{clf.get('trigger_keyword', 'NEWS')}_",
+            f"🎯 *Price Impact*: *{impact.get('expected_move_pct', 'High Volatility')}* ➔ {impact.get('target_range', 'S1/R1')}",
+            f"📊 *Levels*: CMP *₹{cmp:,.1f}* | S1 ₹{s1:,.1f} | R1 ₹{r1:,.1f} (Del {del_pct}%)",
+            f"⚡ *Options Setup*: *{strikes}* (Lot: {lot_sz})",
+            f"💡 *Summary*: _{summary.get('key_event', '')[:140]}_",
+        ]
+        if url:
+            lines.append(f"🔗 [Read Full Disclosure / News]({url})")
+
+        if send_telegram_alert("\n".join(lines)):
+            sent_count += 1
+            newly_sent_ids.append(item["id"])
+
+    _mark_realtime_news_sent(newly_sent_ids)
+
+    if sent_count > 0:
+        return {"status": "SUCCESS", "message": f"Broadcasted {sent_count} breaking high-impact news catalyst(s) to Telegram."}
+    return {"status": "FAILED", "message": "Failed to send breaking news Telegram alert(s)."}

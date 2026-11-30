@@ -45,7 +45,8 @@ from fno_service import (
 from accumulation_service import scan_accumulation_basket
 from news_catalyst_service import (
     get_high_impact_news_catalysts,
-    broadcast_morning_high_impact_news
+    broadcast_morning_high_impact_news,
+    broadcast_realtime_high_impact_news
 )
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -125,6 +126,7 @@ def background_worker():
                 if now_ist.hour >= 8:
                     broadcast_today_fno_results(force=False)
                     broadcast_morning_high_impact_news(force=False)
+                    broadcast_realtime_high_impact_news(force=False)
                 if (now_ist.hour == 9 and now_ist.minute >= 30) or now_ist.hour >= 10:
                     broadcast_upcoming_3day_iv_radar(force=False)
                 if now_ist.hour == 14 and now_ist.minute >= 30:
@@ -274,6 +276,12 @@ def api_high_impact_news(refresh: bool = False):
 @app.get("/api/broadcast/morning-news")
 def api_broadcast_morning_news(force: bool = False):
     res = broadcast_morning_high_impact_news(force=force)
+    return JSONResponse(content=res)
+
+@app.post("/api/broadcast/realtime-news")
+@app.get("/api/broadcast/realtime-news")
+def api_broadcast_realtime_news(force: bool = False):
+    res = broadcast_realtime_high_impact_news(force=force)
     return JSONResponse(content=res)
 
 @app.api_route("/googlecfdf6c55ac54d220.html", methods=["GET", "HEAD"])
