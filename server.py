@@ -118,7 +118,10 @@ def background_worker():
         try:
             # 1. Process regular watchlist filings
             process_cycle(seen_ids)
-            # 2. Check and broadcast Morning Pre-Market F&O Radar & High-Impact News (from 8:30 AM IST)
+            # 2. Real-time breaking high-impact news alerts (runs 24/7 with per-item deduplication)
+            broadcast_realtime_high_impact_news(force=False)
+
+            # 3. Check and broadcast Morning Pre-Market F&O Radar & High-Impact News (from 8:00 AM IST)
             ist = timezone(timedelta(hours=5, minutes=30))
             now_ist = datetime.now(ist)
             # Only run market-day scheduled Telegram broadcasts on weekdays (Mon=0 .. Fri=4)
@@ -126,7 +129,6 @@ def background_worker():
                 if now_ist.hour >= 8:
                     broadcast_today_fno_results(force=False)
                     broadcast_morning_high_impact_news(force=False)
-                    broadcast_realtime_high_impact_news(force=False)
                 if (now_ist.hour == 9 and now_ist.minute >= 30) or now_ist.hour >= 10:
                     broadcast_upcoming_3day_iv_radar(force=False)
                 if now_ist.hour == 14 and now_ist.minute >= 30:

@@ -68,7 +68,44 @@ COMPANY_ALIASES = {
     "INFO EDGE": "NAUKRI", "NESTLE": "NESTLEIND", "LTIMINDTREE": "LTIM", "L&T TECH": "LTTS",
     "VARUN BEVERAGES": "VBL", "KALYAN JEWELLERS": "KALYANKJIL", "PB FINTECH": "POLICYBZR",
     "POLICYBAZAAR": "POLICYBZR", "OBEROI REALTY": "OBEROIRLTY", "PRESTIGE": "PRESTIGE",
-    "JUBILANT": "JUBLFOOD", "UNITED SPIRITS": "MCDOWELL-N", "DELHIVERY": "DELHIVERY"
+    "JUBILANT": "JUBLFOOD", "UNITED SPIRITS": "MCDOWELL-N", "DELHIVERY": "DELHIVERY",
+    # Remaining NSE F&O Companies
+    "AARTI INDUSTRIES": "AARTIIND", "ABBOTT INDIA": "ABBOTINDIA",
+    "ADITYA BIRLA CAPITAL": "ABCAPITAL", "ADITYA BIRLA FASHION": "ABFRL",
+    "ALKEM LABS": "ALKEM", "ALKEM LABORATORIES": "ALKEM",
+    "APOLLO TYRES": "APOLLOTYRE", "AU SMALL FINANCE": "AUBANK", "AU BANK": "AUBANK",
+    "BALKRISHNA INDUSTRIES": "BALKRISIND", "BALRAMPUR CHINI": "BALRAMCHIN",
+    "BANDHAN BANK": "BANDHANBNK", "BATA INDIA": "BATAINDIA", "BATA": "BATAINDIA",
+    "BERGER PAINTS": "BERGEPAINT", "BIRLASOFT": "BSOFT", "CAN FIN HOMES": "CANFINHOME",
+    "CHAMBAL FERTILISERS": "CHAMBLFERT", "CHAMBAL FERTILIZERS": "CHAMBLFERT",
+    "CHOLAMANDALAM": "CHOLAFIN", "COLGATE": "COLPAL", "COLGATE PALMOLIVE": "COLPAL",
+    "CONTAINER CORP": "CONCOR", "COROMANDEL INTERNATIONAL": "COROMANDEL",
+    "CROMPTON GREAVES": "CROMPTON", "DALMIA BHARAT": "DALBHARAT",
+    "ESCORTS KUBOTA": "ESCORTS",
+    "EXIDE INDUSTRIES": "EXIDEIND", "EXIDE": "EXIDEIND", "FEDERAL BANK": "FEDERALBNK",
+    "GMR AIRPORTS": "GMRINFRA", "GMR INFRA": "GMRINFRA", "GUJARAT GAS": "GUJGASLTD",
+    "HDFC AMC": "HDFCAMC", "HDFC LIFE": "HDFCLIFE", "HINDUSTAN COPPER": "HINDCOPPER",
+    "ICICI LOMBARD": "ICICIGI", "ICICI PRUDENTIAL": "ICICIPRULI",
+    "IDFC FIRST BANK": "IDFCFIRSTB", "IDFC FIRST": "IDFCFIRSTB",
+    "INDIAN HOTELS": "INDHOTEL", "TAJ HOTELS": "INDHOTEL", "INDIA CEMENTS": "INDIACEM",
+    "INDIAN BANK": "INDIANB", "IPCA LABS": "IPCALAB", "IPCA LABORATORIES": "IPCALAB",
+    "JIO FINANCIAL": "JIOFIN", "JK CEMENT": "JKCEMENT", "JSW ENERGY": "JSWENERGY",
+    "DR LAL PATHLABS": "LALPATHLAB", "LAL PATHLABS": "LALPATHLAB",
+    "LAURUS LABS": "LAURUSLABS", "LIC HOUSING": "LICHSGFIN",
+    "LIFE INSURANCE CORP": "LICI", "LIC": "LICI",
+    "MAHINDRA FINANCE": "M&MFIN", "MANAPPURAM FINANCE": "MANAPPURAM",
+    "METROPOLIS HEALTHCARE": "METROPOLIS", "MAX FINANCIAL": "MFSL",
+    "MAHANAGAR GAS": "MGL", "NALCO": "NATIONALUM", "NAVIN FLUORINE": "NAVINFLUOR",
+    "ORACLE FINANCIAL": "OFSS", "PETRONET LNG": "PETRONET", "POWER FINANCE": "PFC",
+    "PHOENIX MILLS": "PHOENIXLTD", "PI INDUSTRIES": "PIIND",
+    "POONAWALLA FINCORP": "POONAWALLA", "RAMCO CEMENTS": "RAMCOCEM",
+    "RBL BANK": "RBLBANK", "REC LTD": "RECLTD", "REC LIMITED": "RECLTD",
+    "SBI CARDS": "SBICARD", "SBI CARD": "SBICARD", "SBI LIFE": "SBILIFE",
+    "SOLAR INDUSTRIES": "SOLARINDS", "SUN TV": "SUNTV",
+    "SUPREME INDUSTRIES": "SUPREMEIND", "SYNGENE INTERNATIONAL": "SYNGENE",
+    "TUBE INVESTMENTS": "TIINDIA", "UNITED BREWERIES": "UBL",
+    "UNION BANK": "UNIONBANK", "YES BANK": "YESBANK",
+    "ZYDUS LIFESCIENCES": "ZYDUSLIFE", "ZYDUS": "ZYDUSLIFE"
 }
 
 # High-impact catalyst trigger keywords
@@ -158,8 +195,14 @@ def evaluate_market_digestion(news_time_str: str, now_ist: Optional[datetime] = 
     is_weekend = now_ist.weekday() >= 5
     is_trading_hours = (not is_weekend) and (m_open <= now_ist <= m_close)
 
-    # Case 1: News published today after market close (after 15:30) or during weekend
-    if is_weekend or news_dt >= m_close or now_ist >= m_close:
+    # Previous trading day's close (15:30) to distinguish fresh overnight news from old news
+    prev_day = now_ist - timedelta(days=1)
+    while prev_day.weekday() >= 5:
+        prev_day -= timedelta(days=1)
+    prev_m_close = prev_day.replace(hour=15, minute=30, second=0, microsecond=0)
+
+    # Case 1: News published today after market close (>= 15:30) or fresh weekend news (after Friday close)
+    if news_dt >= m_close or (is_weekend and news_dt >= prev_m_close):
         return {
             "is_digested": False,
             "digestion_status": "UN_DIGESTED",
@@ -168,7 +211,17 @@ def evaluate_market_digestion(news_time_str: str, now_ist: Optional[datetime] = 
             "digestion_note": "News broke after market hours / holiday. Price has NOT reacted yet; reaction expected at 09:15 AM next open."
         }
 
-    # Case 2: News published before today's market open (< 09:15 AM)
+    # Older news from before the previous trading day's close is already digested
+    if news_dt < prev_m_close:
+        return {
+            "is_digested": True,
+            "digestion_status": "DIGESTED",
+            "market_phase": "DIGESTED",
+            "digestion_badge": "✅ DIGESTED BY MARKET",
+            "digestion_note": "Older news from a previous trading session; already priced in by the market."
+        }
+
+    # Case 2: Fresh overnight/pre-market news (between prev_m_close and today's 09:15 AM)
     if news_dt < m_open:
         if now_ist < m_open:
             return {
