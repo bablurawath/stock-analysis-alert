@@ -991,6 +991,7 @@ def broadcast_today_fno_results(force: bool = False) -> Dict[str, Any]:
         lbc = setup.get("live_broker_check", {})
         lbc_safe = lbc.get("safe_edge_prem", 0)
         lbc_max = lbc.get("max_parity_prem", 0)
+        s_label = setup.get("strikes_label", "N/A")
         dte_opt = setup.get("dte_optimizer", {})
         dte_line = (
             f"   ├ ⏱️ *DTE Strike Optimizer ({dte_opt.get('dte_days', '')}d left)*: Best *{dte_opt.get('best_tier_name', '1-OTM')}* (~{dte_opt.get('best_dist_pct', 0)}% OTM → *{dte_opt.get('best_strikes_label', s_label)}*, Est. Avg ROI *{dte_opt.get('best_avg_roi_pct', 0):+}%*)\n"
@@ -1010,7 +1011,6 @@ def broadcast_today_fno_results(force: bool = False) -> Dict[str, Any]:
                 f"📊 *Past 4Q*: {q_summary_line}"
             )
         else:
-            s_label = setup.get("strikes_label", "N/A")
             strat = setup.get("strategy", "1-Strike OTM Strangle")
             cap_req = setup.get("capital_required", 0)
             lot_sz = setup.get("lot_size", 0)
@@ -2166,7 +2166,9 @@ def fetch_today_fno_results() -> List[Dict[str, Any]]:
             items = r.json()
             for item in items:
                 sym = item.get("symbol", "").strip().upper()
-                desc = (item.get("desc", "") + " " + item.get("attmntText", "")).lower()
+                att_text = item.get("attchmntText") or item.get("attmntText") or ""
+                att_file = item.get("attchmntFile") or item.get("attmntFile") or ""
+                desc = (item.get("desc", "") + " " + att_text).lower()
                 
                 if sym in NSE_FNO_SYMBOLS:
                     # Exclude post-result transcripts, presentations, newspaper ads, and non-result board outcomes
@@ -2190,16 +2192,16 @@ def fetch_today_fno_results() -> List[Dict[str, Any]]:
                         if sym in candidates_map:
                             candidates_map[sym]["type"] = "declared"
                             candidates_map[sym]["status_label"] = "DECLARED TODAY"
-                            if item.get("attmntFile"):
-                                candidates_map[sym]["pdf_url"] = item.get("attmntFile")
+                            if att_file:
+                                candidates_map[sym]["pdf_url"] = att_file
                         else:
                             candidates_map[sym] = {
                                 "type": "declared",
                                 "symbol": sym,
                                 "company_name": item.get("sm_name") or sym,
                                 "subject": item.get("desc") or "Financial Results & Board Outcome",
-                                "details": item.get("attmntText", ""),
-                                "pdf_url": item.get("attmntFile") or "",
+                                "details": att_text,
+                                "pdf_url": att_file,
                                 "time_str": item.get("an_dt") or item.get("dt") or "Today",
                                 "seq_id": item.get("seq_id", int(time.time())),
                                 "status_label": "DECLARED TODAY"
