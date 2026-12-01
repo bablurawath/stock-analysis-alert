@@ -48,6 +48,13 @@ from news_catalyst_service import (
     broadcast_morning_high_impact_news,
     broadcast_realtime_high_impact_news
 )
+from paper_trading_service import (
+    get_paper_portfolio,
+    auto_pick_and_buy_top5,
+    update_paper_trade_qty,
+    close_paper_trade,
+    reset_paper_portfolio
+)
 
 BASE_DIR = Path(__file__).resolve().parent
 TEMPLATE_FILE = BASE_DIR / "templates" / "index.html"
@@ -285,6 +292,37 @@ def api_broadcast_morning_news(force: bool = False):
 def api_broadcast_realtime_news(force: bool = False):
     res = broadcast_realtime_high_impact_news(force=force)
     return JSONResponse(content=res)
+
+@app.get("/api/paper-trading")
+def api_paper_trading(mode: str = "fno"):
+    data = get_paper_portfolio(mode=mode, auto_create=True)
+    return JSONResponse(content=data)
+
+@app.post("/api/paper-trading/auto-pick")
+def api_paper_trading_auto_pick(mode: str = "fno", force: bool = True):
+    data = auto_pick_and_buy_top5(mode=mode, force_refresh=force)
+    return JSONResponse(content=data)
+
+@app.post("/api/paper-trading/update-qty/{trade_id}")
+@app.post("/api/paper-trading/update-lots/{trade_id}")
+def api_paper_trading_update_qty(
+    trade_id: str,
+    mode: str = "fno",
+    lots: Optional[int] = None,
+    quantity: Optional[int] = None,
+):
+    data = update_paper_trade_qty(trade_id=trade_id, mode=mode, lots=lots, quantity=quantity)
+    return JSONResponse(content=data)
+
+@app.post("/api/paper-trading/close/{trade_id}")
+def api_paper_trading_close(trade_id: str, mode: str = "fno"):
+    data = close_paper_trade(trade_id=trade_id, mode=mode)
+    return JSONResponse(content=data)
+
+@app.post("/api/paper-trading/reset")
+def api_paper_trading_reset(mode: str = "fno"):
+    data = reset_paper_portfolio(mode=mode)
+    return JSONResponse(content=data)
 
 @app.api_route("/googlecfdf6c55ac54d220.html", methods=["GET", "HEAD"])
 def google_site_verification_file():

@@ -129,7 +129,7 @@
         // ====================================================================
         // 1. NAVBAR COMPONENT
         // ====================================================================
-        function Navbar() {
+        function Navbar({ activeFilter, onSelectFnoPaper, onSelectStockPaper }) {
             const [showAdminModal, setShowAdminModal] = useState(false);
             const [adminKey, setAdminKey] = useState('');
             const [adminError, setAdminError] = useState('');
@@ -187,7 +187,25 @@
                                     </span>
                                 </div>
                             </div>
-                            <div className="flex items-center space-x-1.5 sm:space-x-3 flex-shrink-0">
+                            <div className="flex items-center space-x-1.5 sm:space-x-2 flex-shrink-0">
+                                <button
+                                    type="button"
+                                    onClick={onSelectFnoPaper}
+                                    className={`inline-flex items-center space-x-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-bold border transition duration-200 whitespace-nowrap ${activeFilter === 'FNO_PAPER_TRADING' ? 'bg-gradient-to-r from-emerald-600 to-teal-500 text-white border-emerald-400 shadow-lg shadow-emerald-500/25' : 'bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 hover:text-white border-emerald-500/30'}`}
+                                    title="Top 5 F&O Futures Paper Trading">
+                                    <i className="fa-solid fa-bolt text-xs"></i>
+                                    <span className="hidden sm:inline">F&amp;O Paper Trading</span>
+                                    <span className="sm:hidden">F&amp;O Paper</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={onSelectStockPaper}
+                                    className={`inline-flex items-center space-x-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-bold border transition duration-200 whitespace-nowrap ${activeFilter === 'STOCK_PAPER_TRADING' ? 'bg-gradient-to-r from-indigo-600 to-blue-500 text-white border-indigo-400 shadow-lg shadow-indigo-500/25' : 'bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-300 hover:text-white border-indigo-500/30'}`}
+                                    title="Top 5 Cash Stock Paper Trading (Includes Non-F&O)">
+                                    <i className="fa-solid fa-wallet text-xs"></i>
+                                    <span className="hidden sm:inline">Stock Paper Trading</span>
+                                    <span className="sm:hidden">Stock Paper</span>
+                                </button>
                                 <button
                                     type="button"
                                     onClick={() => { setAdminError(''); setShowAdminModal(true); }}
@@ -2163,6 +2181,362 @@
             );
         }
 
+        // ====================================================================
+        // 4D. NEWS-BASED PAPER TRADING VIEW (F&O FUTURES & CASH STOCKS)
+        // ====================================================================
+        function MiniSparkline({ closes = [], isPositive = true }) {
+            if (!closes || closes.length < 2) return null;
+            const min = Math.min(...closes);
+            const max = Math.max(...closes);
+            const span = max - min || 1;
+            const w = 120;
+            const h = 34;
+            const pts = closes.map((v, i) => {
+                const x = (i / (closes.length - 1)) * w;
+                const y = h - ((v - min) / span) * (h - 6) - 3;
+                return `${x.toFixed(1)},${y.toFixed(1)}`;
+            }).join(' ');
+            const stroke = isPositive ? '#34d399' : '#fb7185';
+            return (
+                <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
+                    <polyline fill="none" stroke={stroke} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" points={pts} />
+                </svg>
+            );
+        }
+
+        function PaperTradingView({ mode = 'fno', data, loading, onRefresh, onAutoPick, onUpdateQty, onCloseTrade, onReset }) {
+            const isFnoMode = mode === 'fno';
+            const summary = (data && data.summary) || {};
+            const trades = (data && data.trades) || [];
+            const closedTrades = (data && data.closed_trades) || [];
+            const totalPnl = Number(summary.total_pnl || 0);
+            const unrealizedPnl = Number(summary.unrealized_pnl || 0);
+            const realizedPnl = Number(summary.realized_pnl || 0);
+            const marginUsed = Number(summary.total_margin || 0);
+            const marginRoi = Number(summary.margin_roi_pct || 0);
+
+            return (
+                <div className="space-y-6">
+                    {/* Header Banner */}
+                    <div className={`glass-panel rounded-2xl p-5 border shadow-xl ${isFnoMode ? 'border-emerald-500/30 bg-gradient-to-r from-emerald-950/30 via-gray-900 to-teal-950/30' : 'border-indigo-500/30 bg-gradient-to-r from-indigo-950/30 via-gray-900 to-blue-950/30'}`}>
+                        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                            <div>
+                                <div className="flex items-center space-x-2 flex-wrap gap-y-1">
+                                    <span className={`px-2.5 py-1 rounded-lg border text-xs font-extrabold uppercase tracking-wider ${isFnoMode ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' : 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40'}`}>
+                                        <i className={`fa-solid ${isFnoMode ? 'fa-bolt' : 'fa-wallet'} mr-1.5`}></i>
+                                        {isFnoMode ? 'F&O Paper Trading (Futures)' : 'Stock Paper Trading (Cash Equity)'}
+                                    </span>
+                                    <span className="text-[11px] font-mono text-gray-400">
+                                        Trade Date: {data?.trade_date || 'Today'} {data?.updated_at ? `• Updated ${data.updated_at}` : ''}
+                                    </span>
+                                </div>
+                                <h2 className="text-lg sm:text-xl font-black text-white mt-2">
+                                    {isFnoMode
+                                        ? "Top 5 News-Driven F&O Futures (1+ Lots at Today's Open)"
+                                        : "Top 5 News + Chart + Delivery Stocks (Multiple Qty at Today's Open)"}
+                                </h2>
+                                <p className="text-xs text-gray-400 mt-1">
+                                    {isFnoMode
+                                        ? "Automatically selects the top 5 NSE F&O stocks from yesterday & today's breaking news, enters Futures lots at today's opening price (LONG for Bullish, SHORT for Bearish), and tracks live MTM P&L."
+                                        : "Ranks NSE stocks (including non-F&O) using News Catalyst + Chart Structure (RSI, Pivot Alignment, 52W Range) + Institutional Delivery %, buys multiple shares at today's open, and tracks live P&L."}
+                                </p>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                                <button
+                                    type="button"
+                                    onClick={onAutoPick}
+                                    disabled={loading}
+                                    className={`px-3.5 py-2 rounded-xl text-white text-xs font-bold shadow-lg transition flex items-center space-x-1.5 ${isFnoMode ? 'bg-emerald-600 hover:bg-emerald-500 shadow-emerald-600/20' : 'bg-indigo-600 hover:bg-indigo-500 shadow-indigo-600/20'}`}>
+                                    <i className={`fa-solid fa-wand-magic-sparkles ${loading ? 'fa-spin' : ''}`}></i>
+                                    <span>Auto-Pick Top 5 News</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={onRefresh}
+                                    disabled={loading}
+                                    className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition flex items-center space-x-1.5">
+                                    <i className={`fa-solid fa-arrows-rotate ${loading ? 'fa-spin' : ''}`}></i>
+                                    <span>Refresh Live P&amp;L</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={onReset}
+                                    disabled={loading}
+                                    className="px-3 py-2 rounded-xl bg-gray-800 hover:bg-gray-700 text-gray-300 hover:text-white text-xs font-bold border border-gray-700 transition flex items-center space-x-1.5">
+                                    <i className="fa-solid fa-rotate-left"></i>
+                                    <span>Reset</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        {/* Portfolio KPI Grid */}
+                        <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mt-5">
+                            <div className="bg-gray-900/80 border border-gray-800 rounded-xl p-3">
+                                <div className="text-[10px] uppercase font-bold text-gray-400">Total P&amp;L</div>
+                                <div className={`text-lg font-black mt-0.5 ${totalPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                    {totalPnl >= 0 ? '+' : ''}₹{totalPnl.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                                </div>
+                                <div className="text-[10px] text-gray-500">ROI: {marginRoi >= 0 ? '+' : ''}{marginRoi}%</div>
+                            </div>
+                            <div className="bg-gray-900/80 border border-gray-800 rounded-xl p-3">
+                                <div className="text-[10px] uppercase font-bold text-gray-400">Unrealized MTM</div>
+                                <div className={`text-lg font-black mt-0.5 ${unrealizedPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                    {unrealizedPnl >= 0 ? '+' : ''}₹{unrealizedPnl.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                                </div>
+                                <div className="text-[10px] text-gray-500">Open Positions: {summary.active_count || 0}</div>
+                            </div>
+                            <div className="bg-gray-900/80 border border-gray-800 rounded-xl p-3">
+                                <div className="text-[10px] uppercase font-bold text-gray-400">Realized P&amp;L</div>
+                                <div className={`text-lg font-black mt-0.5 ${realizedPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                    {realizedPnl >= 0 ? '+' : ''}₹{realizedPnl.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                                </div>
+                                <div className="text-[10px] text-gray-500">Closed Trades</div>
+                            </div>
+                            <div className="bg-gray-900/80 border border-gray-800 rounded-xl p-3">
+                                <div className="text-[10px] uppercase font-bold text-gray-400">{isFnoMode ? 'Est. Futures Margin' : 'Capital Invested'}</div>
+                                <div className="text-lg font-black text-white mt-0.5">
+                                    ₹{marginUsed.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+                                </div>
+                                <div className="text-[10px] text-gray-500">{isFnoMode ? '~20% of Notional' : '100% Equity Value'}</div>
+                            </div>
+                            <div className="bg-gray-900/80 border border-gray-800 rounded-xl p-3">
+                                <div className="text-[10px] uppercase font-bold text-gray-400">Win / Loss</div>
+                                <div className="text-lg font-black text-white mt-0.5">
+                                    <span className="text-emerald-400">{summary.wins || 0}W</span>
+                                    <span className="text-gray-600 mx-1">/</span>
+                                    <span className="text-rose-400">{summary.losses || 0}L</span>
+                                </div>
+                                <div className="text-[10px] text-gray-500">Top {summary.total_count || 0} News Picks</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Active Paper Positions */}
+                    {loading && trades.length === 0 ? (
+                        <div className="text-center py-16 text-gray-400">
+                            <i className="fa-solid fa-circle-notch fa-spin text-4xl text-emerald-500 mb-3"></i>
+                            <p className="text-sm font-medium">Scanning yesterday &amp; today's news and opening positions...</p>
+                        </div>
+                    ) : trades.length === 0 ? (
+                        <div className="glass-panel rounded-2xl p-10 text-center border border-gray-800">
+                            <i className="fa-solid fa-newspaper text-4xl text-gray-600 mb-3"></i>
+                            <p className="text-sm font-semibold text-gray-300">No news-based paper positions yet.</p>
+                            <p className="text-xs text-gray-500 mt-1">Click "Auto-Pick Top 5 News" above to scan yesterday &amp; today's catalysts and buy at today's open.</p>
+                        </div>
+                    ) : (
+                        <div className="space-y-4">
+                            {trades.map((t, idx) => {
+                                const isProfit = Number(t.pnl || 0) >= 0;
+                                const isLong = t.side === 'LONG';
+                                const isClosed = t.status === 'CLOSED';
+                                return (
+                                    <div key={t.id} className={`glass-panel rounded-2xl p-4 sm:p-5 border transition ${isClosed ? 'border-gray-800 opacity-80' : (isProfit ? 'border-emerald-500/35 hover:border-emerald-400/60' : 'border-rose-500/35 hover:border-rose-400/60')}`}>
+                                        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                                            {/* Left: Symbol + News Reason */}
+                                            <div className="flex-1 min-w-0 space-y-1.5">
+                                                <div className="flex items-center flex-wrap gap-2">
+                                                    <span className="text-xs font-mono text-gray-500">#{idx + 1}</span>
+                                                    <span className="text-sm font-black px-2.5 py-0.5 rounded-lg bg-blue-500/15 text-blue-300 border border-blue-500/30">
+                                                        {t.symbol} {isFnoMode ? 'FUT' : 'EQ'}
+                                                    </span>
+                                                    {!isFnoMode && (
+                                                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded border ${t.is_fno ? 'bg-purple-500/15 text-purple-300 border-purple-500/30' : 'bg-gray-800 text-gray-300 border-gray-700'}`}>
+                                                            {t.is_fno ? 'F&O Stock' : 'Non-F&O Cash'}
+                                                        </span>
+                                                    )}
+                                                    <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-md border ${isLong ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40' : 'bg-rose-500/15 text-rose-300 border-rose-500/40'}`}>
+                                                        {isLong ? (isFnoMode ? '▲ LONG FUT' : '▲ BUY EQ') : (isFnoMode ? '▼ SHORT FUT' : '▼ SELL EQ')}
+                                                    </span>
+                                                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-gray-900 text-amber-300 border border-gray-800">
+                                                        {t.trigger_keyword || 'NEWS'}
+                                                    </span>
+                                                    {isClosed && (
+                                                        <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-gray-800 text-gray-300 border border-gray-700">
+                                                            CLOSED
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <div className="text-xs font-semibold text-white">
+                                                    {t.company_name} <span className="text-gray-500 font-normal">• {t.news_source} ({t.announced_at})</span>
+                                                </div>
+                                                <p className="text-xs text-gray-300 line-clamp-2">
+                                                    📰 {t.news_headline}
+                                                </p>
+                                                <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                                                    {t.conviction_score > 0 && (
+                                                        <span className="text-[10px] font-extrabold px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                                                            Score {t.conviction_score}/100
+                                                        </span>
+                                                    )}
+                                                    {(t.criteria_tags || []).map((tag, ti) => (
+                                                        <span key={ti} className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-gray-900 text-gray-300 border border-gray-800">
+                                                            {tag}
+                                                        </span>
+                                                    ))}
+                                                    {(t.support_1 > 0 || t.resistance_1 > 0) && (
+                                                        <span className="text-[10px] font-mono text-gray-400 ml-1">
+                                                            S1 ₹{t.support_1} | R1 ₹{t.resistance_1}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                            </div>
+
+                                            {/* Mini 20D Chart */}
+                                            {t.chart_closes && t.chart_closes.length >= 2 && (
+                                                <div className="hidden xl:flex flex-col items-center bg-gray-900/70 border border-gray-800 rounded-xl px-3 py-2 flex-shrink-0">
+                                                    <div className="text-[9px] uppercase font-bold text-gray-500 mb-1">20D Chart</div>
+                                                    <MiniSparkline closes={t.chart_closes} isPositive={isProfit} />
+                                                </div>
+                                            )}
+
+                                            {/* Middle: Lots / Qty, Open Price, Live CMP */}
+                                            <div className="grid grid-cols-3 sm:grid-cols-4 gap-3 items-center flex-shrink-0">
+                                                <div className="bg-gray-900/90 border border-gray-800 rounded-xl p-2.5 text-center">
+                                                    <div className="text-[10px] text-gray-400 uppercase font-bold">{isFnoMode ? 'Lots / Qty' : 'Stock Qty'}</div>
+                                                    {isFnoMode ? (
+                                                        <>
+                                                            <div className="flex items-center justify-center space-x-1.5 mt-1">
+                                                                {!isClosed && (
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => onUpdateQty(t.id, { lots: Math.max(1, (t.lots || 1) - 1) })}
+                                                                        className="w-5 h-5 rounded bg-gray-800 hover:bg-gray-700 text-gray-300 text-xs font-bold">-</button>
+                                                                )}
+                                                                <span className="text-xs font-black text-white">{t.lots || 1}L ({t.quantity})</span>
+                                                                {!isClosed && (
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => onUpdateQty(t.id, { lots: (t.lots || 1) + 1 })}
+                                                                        className="w-5 h-5 rounded bg-gray-800 hover:bg-gray-700 text-gray-300 text-xs font-bold">+</button>
+                                                                )}
+                                                            </div>
+                                                            <div className="text-[9px] text-gray-500 mt-0.5">1 Lot = {t.lot_size}</div>
+                                                        </>
+                                                    ) : (
+                                                        <>
+                                                            <div className="flex items-center justify-center space-x-1 mt-1">
+                                                                {!isClosed && (
+                                                                    <>
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => onUpdateQty(t.id, { quantity: Math.max(1, (t.quantity || 1) - 10) })}
+                                                                            className="px-1.5 h-5 rounded bg-gray-800 hover:bg-gray-700 text-gray-300 text-[10px] font-bold">-10</button>
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => onUpdateQty(t.id, { quantity: Math.max(1, (t.quantity || 1) - 1) })}
+                                                                            className="w-5 h-5 rounded bg-gray-800 hover:bg-gray-700 text-gray-300 text-xs font-bold">-</button>
+                                                                    </>
+                                                                )}
+                                                                <span className="text-xs font-black text-white px-1">{t.quantity}</span>
+                                                                {!isClosed && (
+                                                                    <>
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => onUpdateQty(t.id, { quantity: (t.quantity || 1) + 1 })}
+                                                                            className="w-5 h-5 rounded bg-gray-800 hover:bg-gray-700 text-gray-300 text-xs font-bold">+</button>
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => onUpdateQty(t.id, { quantity: (t.quantity || 1) + 10 })}
+                                                                            className="px-1.5 h-5 rounded bg-gray-800 hover:bg-gray-700 text-gray-300 text-[10px] font-bold">+10</button>
+                                                                    </>
+                                                                )}
+                                                            </div>
+                                                            <div className="text-[9px] text-gray-500 mt-0.5">Multiple Qty</div>
+                                                        </>
+                                                    )}
+                                                </div>
+
+                                                <div className="bg-gray-900/90 border border-gray-800 rounded-xl p-2.5 text-center">
+                                                    <div className="text-[10px] text-gray-400 uppercase font-bold">Open Entry</div>
+                                                    <div className="text-xs font-black text-white mt-1">₹{Number(t.entry_price || 0).toLocaleString('en-IN')}</div>
+                                                    <div className="text-[9px] text-gray-500 mt-0.5">At Market Open</div>
+                                                </div>
+
+                                                <div className="bg-gray-900/90 border border-gray-800 rounded-xl p-2.5 text-center">
+                                                    <div className="text-[10px] text-gray-400 uppercase font-bold">{isClosed ? 'Exit Price' : 'Live CMP'}</div>
+                                                    <div className="text-xs font-black text-blue-300 mt-1">₹{Number(t.current_price || 0).toLocaleString('en-IN')}</div>
+                                                    <div className="text-[9px] text-gray-500 mt-0.5">{isFnoMode ? 'Margin' : 'Value'} ~₹{Math.round(t.est_margin || 0).toLocaleString('en-IN')}</div>
+                                                </div>
+
+                                                <div className={`col-span-3 sm:col-span-1 rounded-xl p-2.5 text-center border ${isProfit ? 'bg-emerald-500/10 border-emerald-500/30' : 'bg-rose-500/10 border-rose-500/30'}`}>
+                                                    <div className="text-[10px] text-gray-300 uppercase font-bold">Live P&amp;L</div>
+                                                    <div className={`text-sm font-black mt-0.5 ${isProfit ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                                        {isProfit ? '+' : ''}₹{Number(t.pnl || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                                                    </div>
+                                                    <div className={`text-[10px] font-bold ${isProfit ? 'text-emerald-300' : 'text-rose-300'}`}>
+                                                        {t.pnl_pct >= 0 ? '+' : ''}{t.pnl_pct}% ({t.margin_roi_pct >= 0 ? '+' : ''}{t.margin_roi_pct}% ROI)
+                                                    </div>
+                                                </div>
+                                            </div>
+
+                                            {/* Right: Action */}
+                                            <div className="flex items-center justify-end gap-2 flex-shrink-0">
+                                                {!isClosed ? (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => onCloseTrade(t.id)}
+                                                        className="px-3 py-2 rounded-xl bg-rose-600/20 hover:bg-rose-600 text-rose-300 hover:text-white border border-rose-500/40 text-xs font-bold transition whitespace-nowrap">
+                                                        Exit Trade
+                                                    </button>
+                                                ) : (
+                                                    <span className="text-[10px] text-gray-500 font-mono">
+                                                        Exited {t.closed_at || ''}
+                                                    </span>
+                                                )}
+                                            </div>
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    )}
+
+                    {/* Closed Trades History */}
+                    {closedTrades.length > 0 && (
+                        <div className="glass-panel rounded-2xl p-5 border border-gray-800 space-y-3">
+                            <h3 className="text-sm font-bold text-white flex items-center space-x-2">
+                                <i className="fa-solid fa-clock-rotate-left text-gray-400"></i>
+                                <span>Closed Paper Trades History</span>
+                            </h3>
+                            <div className="overflow-x-auto">
+                                <table className="w-full text-xs text-left">
+                                    <thead className="text-[10px] uppercase text-gray-400 border-b border-gray-800">
+                                        <tr>
+                                            <th className="py-2 pr-3">Symbol</th>
+                                            <th className="py-2 pr-3">Side</th>
+                                            <th className="py-2 pr-3">Qty</th>
+                                            <th className="py-2 pr-3">Entry (Open)</th>
+                                            <th className="py-2 pr-3">Exit</th>
+                                            <th className="py-2 pr-3">Realized P&amp;L</th>
+                                            <th className="py-2">Closed At</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-gray-800/60">
+                                        {closedTrades.map(ct => {
+                                            const pos = Number(ct.pnl || 0) >= 0;
+                                            return (
+                                                <tr key={ct.id + '_hist'} className="text-gray-300">
+                                                    <td className="py-2 pr-3 font-bold text-white">{ct.symbol} {isFnoMode ? 'FUT' : 'EQ'}</td>
+                                                    <td className="py-2 pr-3">{ct.side}</td>
+                                                    <td className="py-2 pr-3">{ct.quantity}{isFnoMode ? ` (${ct.lots}L)` : ''}</td>
+                                                    <td className="py-2 pr-3">₹{ct.entry_price}</td>
+                                                    <td className="py-2 pr-3">₹{ct.exit_price}</td>
+                                                    <td className={`py-2 pr-3 font-bold ${pos ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                                        {pos ? '+' : ''}₹{Number(ct.pnl || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                                                    </td>
+                                                    <td className="py-2 text-gray-500">{ct.closed_at || '-'}</td>
+                                                </tr>
+                                            );
+                                        })}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            );
+        }
+
         function Fno5PctMoverCard({ item, onSelect, qWindow = 4 }) {
             const isBullish = item.is_bullish;
             const badgeBg = isBullish 
@@ -3021,6 +3395,82 @@
             const [viewMode, setViewMode] = useState('CARDS');
             const [quarterWindow, setQuarterWindow] = useState(4);
             const [minAvgFilter, setMinAvgFilter] = useState(0);
+            const [fnoPaperPortfolio, setFnoPaperPortfolio] = useState(null);
+            const [stockPaperPortfolio, setStockPaperPortfolio] = useState(null);
+            const [loadingPaper, setLoadingPaper] = useState(false);
+
+            const setPortfolioByMode = (mode, json) => {
+                if (mode === 'stock') setStockPaperPortfolio(json);
+                else setFnoPaperPortfolio(json);
+            };
+
+            const fetchPaperPortfolio = async (mode = 'fno') => {
+                setLoadingPaper(true);
+                try {
+                    const res = await fetch(`/api/paper-trading?mode=${mode}`);
+                    const json = await res.json();
+                    setPortfolioByMode(mode, json);
+                } catch (e) {
+                    console.error('Error loading paper trading portfolio:', e);
+                } finally {
+                    setLoadingPaper(false);
+                }
+            };
+
+            const handleAutoPickPaper = async (mode = 'fno') => {
+                setLoadingPaper(true);
+                try {
+                    const res = await fetch(`/api/paper-trading/auto-pick?mode=${mode}&force=true`, { method: 'POST' });
+                    const json = await res.json();
+                    setPortfolioByMode(mode, json);
+                } catch (e) {
+                    alert('Auto-pick failed: ' + e);
+                } finally {
+                    setLoadingPaper(false);
+                }
+            };
+
+            const handleUpdatePaperQty = async (mode, tradeId, opts = {}) => {
+                setLoadingPaper(true);
+                try {
+                    const params = new URLSearchParams({ mode });
+                    if (opts.lots !== undefined) params.set('lots', opts.lots);
+                    if (opts.quantity !== undefined) params.set('quantity', opts.quantity);
+                    const res = await fetch(`/api/paper-trading/update-qty/${encodeURIComponent(tradeId)}?${params.toString()}`, { method: 'POST' });
+                    const json = await res.json();
+                    setPortfolioByMode(mode, json);
+                } catch (e) {
+                    alert('Failed to update quantity: ' + e);
+                } finally {
+                    setLoadingPaper(false);
+                }
+            };
+
+            const handleClosePaperTrade = async (mode, tradeId) => {
+                setLoadingPaper(true);
+                try {
+                    const res = await fetch(`/api/paper-trading/close/${encodeURIComponent(tradeId)}?mode=${mode}`, { method: 'POST' });
+                    const json = await res.json();
+                    setPortfolioByMode(mode, json);
+                } catch (e) {
+                    alert('Failed to close trade: ' + e);
+                } finally {
+                    setLoadingPaper(false);
+                }
+            };
+
+            const handleResetPaper = async (mode = 'fno') => {
+                setLoadingPaper(true);
+                try {
+                    const res = await fetch(`/api/paper-trading/reset?mode=${mode}`, { method: 'POST' });
+                    const json = await res.json();
+                    setPortfolioByMode(mode, json);
+                } catch (e) {
+                    alert('Failed to reset paper portfolio: ' + e);
+                } finally {
+                    setLoadingPaper(false);
+                }
+            };
 
             const handleBroadcastTodayAndTomorrow = async () => {
                 setBroadcastingBoth(true);
@@ -3340,7 +3790,11 @@
 
             return (
                 <div className="flex-1 flex flex-col">
-                    <Navbar />
+                    <Navbar
+                        activeFilter={activeFilter}
+                        onSelectFnoPaper={() => { setActiveFilter('FNO_PAPER_TRADING'); fetchPaperPortfolio('fno'); }}
+                        onSelectStockPaper={() => { setActiveFilter('STOCK_PAPER_TRADING'); fetchPaperPortfolio('stock'); }}
+                    />
                     <StatsBanner
                         activeFilter={activeFilter}
                         items={items}
@@ -3668,6 +4122,28 @@
                                     </button>
                                 </div>
                             </div>
+                        ) : activeFilter === 'FNO_PAPER_TRADING' ? (
+                            <PaperTradingView
+                                mode="fno"
+                                data={fnoPaperPortfolio}
+                                loading={loadingPaper}
+                                onRefresh={() => fetchPaperPortfolio('fno')}
+                                onAutoPick={() => handleAutoPickPaper('fno')}
+                                onUpdateQty={(id, opts) => handleUpdatePaperQty('fno', id, opts)}
+                                onCloseTrade={(id) => handleClosePaperTrade('fno', id)}
+                                onReset={() => handleResetPaper('fno')}
+                            />
+                        ) : activeFilter === 'STOCK_PAPER_TRADING' ? (
+                            <PaperTradingView
+                                mode="stock"
+                                data={stockPaperPortfolio}
+                                loading={loadingPaper}
+                                onRefresh={() => fetchPaperPortfolio('stock')}
+                                onAutoPick={() => handleAutoPickPaper('stock')}
+                                onUpdateQty={(id, opts) => handleUpdatePaperQty('stock', id, opts)}
+                                onCloseTrade={(id) => handleClosePaperTrade('stock', id)}
+                                onReset={() => handleResetPaper('stock')}
+                            />
                         ) : activeFilter === 'CATALYSTS' ? (
                             <div className="bg-gradient-to-r from-rose-500/15 via-pink-500/10 to-transparent border border-rose-500/40 rounded-2xl p-4 shadow-lg flex flex-col md:flex-row items-start md:items-center justify-between gap-3">
                                 <div className="flex items-center space-x-3.5">
@@ -3882,6 +4358,28 @@
                             <FnoLeaderboardView onSelectStock={handleOpenLeaderboardStock} />
                         ) : activeFilter === '5PCT_MOVERS' ? (
                             <Fno5PctMoversView onSelectStock={handleOpenLeaderboardStock} />
+                        ) : activeFilter === 'FNO_PAPER_TRADING' ? (
+                            <PaperTradingView
+                                mode="fno"
+                                data={fnoPaperPortfolio}
+                                loading={loadingPaper}
+                                onRefresh={() => fetchPaperPortfolio('fno')}
+                                onAutoPick={() => handleAutoPickPaper('fno')}
+                                onUpdateQty={(id, opts) => handleUpdatePaperQty('fno', id, opts)}
+                                onCloseTrade={(id) => handleClosePaperTrade('fno', id)}
+                                onReset={() => handleResetPaper('fno')}
+                            />
+                        ) : activeFilter === 'STOCK_PAPER_TRADING' ? (
+                            <PaperTradingView
+                                mode="stock"
+                                data={stockPaperPortfolio}
+                                loading={loadingPaper}
+                                onRefresh={() => fetchPaperPortfolio('stock')}
+                                onAutoPick={() => handleAutoPickPaper('stock')}
+                                onUpdateQty={(id, opts) => handleUpdatePaperQty('stock', id, opts)}
+                                onCloseTrade={(id) => handleClosePaperTrade('stock', id)}
+                                onReset={() => handleResetPaper('stock')}
+                            />
                         ) : activeFilter === 'CATALYSTS' ? (
                             <NewsCatalystView
                                 catalysts={catalysts}
