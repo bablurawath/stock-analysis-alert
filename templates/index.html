@@ -3472,6 +3472,15 @@
                 }
             };
 
+            useEffect(() => {
+                if (activeFilter !== 'FNO_PAPER_TRADING' && activeFilter !== 'STOCK_PAPER_TRADING') return;
+                const mode = activeFilter === 'STOCK_PAPER_TRADING' ? 'stock' : 'fno';
+                const timer = setInterval(() => {
+                    fetchPaperPortfolio(mode);
+                }, 30000);
+                return () => clearInterval(timer);
+            }, [activeFilter]);
+
             const handleBroadcastTodayAndTomorrow = async () => {
                 setBroadcastingBoth(true);
                 try {

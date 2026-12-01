@@ -643,3 +643,21 @@ def reset_paper_portfolio(mode: str = "fno") -> Dict[str, Any]:
     store[mode] = _empty_bucket()
     _save_paper_store(store)
     return auto_pick_and_buy_top5(mode=mode, force_refresh=True)
+
+
+def ensure_opening_paper_trades_for_today() -> None:
+    """
+    Called by background_worker from 09:15 AM IST onwards on market days.
+    Automatically opens today's Top 5 F&O and Top 5 Stock paper trades once per day
+    at the 09:15-09:20 AM market open if not already created for today.
+    """
+    today_str = get_ist_now().strftime("%Y-%m-%d")
+    store = _load_paper_store()
+    for m in ("fno", "stock"):
+        bucket = store.get(m) or _empty_bucket()
+        if bucket.get("trade_date") != today_str or not bucket.get("trades"):
+            try:
+                auto_pick_and_buy_top5(mode=m, force_refresh=True)
+                print(f"[Paper Trading] Auto-entered Top 5 {m.upper()} trades at market open ({today_str}).")
+            except Exception as e:
+                print(f"[Paper Trading] Auto-entry error for {m}: {e}")
