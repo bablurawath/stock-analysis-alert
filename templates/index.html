@@ -2189,8 +2189,8 @@
             const min = Math.min(...closes);
             const max = Math.max(...closes);
             const span = max - min || 1;
-            const w = 120;
-            const h = 34;
+            const w = 72;
+            const h = 24;
             const pts = closes.map((v, i) => {
                 const x = (i / (closes.length - 1)) * w;
                 const y = h - ((v - min) / span) * (h - 6) - 3;
@@ -2205,6 +2205,7 @@
         }
 
         function PaperTradingView({ mode = 'fno', data, loading, onRefresh, onAutoPick, onUpdateQty, onCloseTrade, onReset }) {
+            const [expandedId, setExpandedId] = useState(null);
             const isFnoMode = mode === 'fno';
             const summary = (data && data.summary) || {};
             const trades = (data && data.trades) || [];
@@ -2216,315 +2217,268 @@
             const marginRoi = Number(summary.margin_roi_pct || 0);
 
             return (
-                <div className="space-y-6">
-                    {/* Header Banner */}
-                    <div className={`glass-panel rounded-2xl p-5 border shadow-xl ${isFnoMode ? 'border-emerald-500/30 bg-gradient-to-r from-emerald-950/30 via-gray-900 to-teal-950/30' : 'border-indigo-500/30 bg-gradient-to-r from-indigo-950/30 via-gray-900 to-blue-950/30'}`}>
-                        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div className="space-y-4">
+                    {/* Clean Zerodha-style Top Summary Bar */}
+                    <div className="bg-gray-900/90 border border-gray-800 rounded-xl px-5 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                        <div className="flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-8">
                             <div>
-                                <div className="flex items-center space-x-2 flex-wrap gap-y-1">
-                                    <span className={`px-2.5 py-1 rounded-lg border text-xs font-extrabold uppercase tracking-wider ${isFnoMode ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' : 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40'}`}>
-                                        <i className={`fa-solid ${isFnoMode ? 'fa-bolt' : 'fa-wallet'} mr-1.5`}></i>
-                                        {isFnoMode ? 'F&O Paper Trading (Futures)' : 'Stock Paper Trading (Cash Equity)'}
-                                    </span>
-                                    <span className="text-[11px] font-mono text-gray-400">
-                                        Trade Date: {data?.trade_date || 'Today'} {data?.updated_at ? `• Updated ${data.updated_at}` : ''}
+                                <div className="flex items-center space-x-2">
+                                    <h2 className="text-base font-bold text-white">
+                                        {isFnoMode ? 'F&O Positions' : 'Stock Positions'} ({trades.length})
+                                    </h2>
+                                    <span className="text-[11px] text-gray-500 font-mono">
+                                        {data?.trade_date || 'Today'} • Live 30s
                                     </span>
                                 </div>
-                                <h2 className="text-lg sm:text-xl font-black text-white mt-2">
+                                <div className="text-[11px] text-gray-400 mt-0.5">
                                     {isFnoMode
-                                        ? "Top 5 News-Driven F&O Futures (1+ Lots at Today's Open)"
-                                        : "Top 5 News + Chart + Delivery Stocks (Multiple Qty at Today's Open)"}
-                                </h2>
-                                <p className="text-xs text-gray-400 mt-1">
-                                    {isFnoMode
-                                        ? "Automatically selects the top 5 NSE F&O stocks from yesterday & today's breaking news, enters Futures lots at today's opening price (LONG for Bullish, SHORT for Bearish), and tracks live MTM P&L."
-                                        : "Ranks NSE stocks (including non-F&O) using News Catalyst + Chart Structure (RSI, Pivot Alignment, 52W Range) + Institutional Delivery %, buys multiple shares at today's open, and tracks live P&L."}
-                                </p>
+                                        ? 'Top 5 NSE F&O Futures bought at 09:15 AM open from yesterday & today news'
+                                        : 'Top 5 Stocks (News + Chart + Delivery) bought at 09:15 AM open'}
+                                </div>
                             </div>
-                            <div className="flex flex-wrap items-center gap-2">
-                                <button
-                                    type="button"
-                                    onClick={onAutoPick}
-                                    disabled={loading}
-                                    className={`px-3.5 py-2 rounded-xl text-white text-xs font-bold shadow-lg transition flex items-center space-x-1.5 ${isFnoMode ? 'bg-emerald-600 hover:bg-emerald-500 shadow-emerald-600/20' : 'bg-indigo-600 hover:bg-indigo-500 shadow-indigo-600/20'}`}>
-                                    <i className={`fa-solid fa-wand-magic-sparkles ${loading ? 'fa-spin' : ''}`}></i>
-                                    <span>Auto-Pick Top 5 News</span>
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={onRefresh}
-                                    disabled={loading}
-                                    className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition flex items-center space-x-1.5">
-                                    <i className={`fa-solid fa-arrows-rotate ${loading ? 'fa-spin' : ''}`}></i>
-                                    <span>Refresh Live P&amp;L</span>
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={onReset}
-                                    disabled={loading}
-                                    className="px-3 py-2 rounded-xl bg-gray-800 hover:bg-gray-700 text-gray-300 hover:text-white text-xs font-bold border border-gray-700 transition flex items-center space-x-1.5">
-                                    <i className="fa-solid fa-rotate-left"></i>
-                                    <span>Reset</span>
-                                </button>
+
+                            <div className="flex items-center space-x-6 border-t sm:border-t-0 sm:border-l border-gray-800 pt-3 sm:pt-0 sm:pl-6">
+                                <div>
+                                    <div className="text-[10px] uppercase tracking-wider text-gray-500 font-semibold">Total P&amp;L</div>
+                                    <div className={`text-xl font-bold tabular-nums ${totalPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                        {totalPnl >= 0 ? '+' : ''}₹{totalPnl.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                    </div>
+                                </div>
+                                <div className="hidden sm:block text-xs space-y-0.5 text-gray-400 tabular-nums">
+                                    <div>Unrealized: <span className={unrealizedPnl >= 0 ? 'text-emerald-400 font-semibold' : 'text-rose-400 font-semibold'}>{unrealizedPnl >= 0 ? '+' : ''}₹{unrealizedPnl.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</span></div>
+                                    <div>Realized: <span className={realizedPnl >= 0 ? 'text-emerald-400 font-semibold' : 'text-rose-400 font-semibold'}>{realizedPnl >= 0 ? '+' : ''}₹{realizedPnl.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</span></div>
+                                </div>
+                                <div className="hidden md:block text-xs space-y-0.5 text-gray-400 tabular-nums">
+                                    <div>{isFnoMode ? 'Margin' : 'Invested'}: <span className="text-gray-200 font-semibold">₹{marginUsed.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</span></div>
+                                    <div>ROI: <span className={marginRoi >= 0 ? 'text-emerald-400 font-semibold' : 'text-rose-400 font-semibold'}>{marginRoi >= 0 ? '+' : ''}{marginRoi}%</span></div>
+                                </div>
                             </div>
                         </div>
 
-                        {/* Portfolio KPI Grid */}
-                        <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mt-5">
-                            <div className="bg-gray-900/80 border border-gray-800 rounded-xl p-3">
-                                <div className="text-[10px] uppercase font-bold text-gray-400">Total P&amp;L</div>
-                                <div className={`text-lg font-black mt-0.5 ${totalPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                                    {totalPnl >= 0 ? '+' : ''}₹{totalPnl.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
-                                </div>
-                                <div className="text-[10px] text-gray-500">ROI: {marginRoi >= 0 ? '+' : ''}{marginRoi}%</div>
-                            </div>
-                            <div className="bg-gray-900/80 border border-gray-800 rounded-xl p-3">
-                                <div className="text-[10px] uppercase font-bold text-gray-400">Unrealized MTM</div>
-                                <div className={`text-lg font-black mt-0.5 ${unrealizedPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                                    {unrealizedPnl >= 0 ? '+' : ''}₹{unrealizedPnl.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
-                                </div>
-                                <div className="text-[10px] text-gray-500">Open Positions: {summary.active_count || 0}</div>
-                            </div>
-                            <div className="bg-gray-900/80 border border-gray-800 rounded-xl p-3">
-                                <div className="text-[10px] uppercase font-bold text-gray-400">Realized P&amp;L</div>
-                                <div className={`text-lg font-black mt-0.5 ${realizedPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                                    {realizedPnl >= 0 ? '+' : ''}₹{realizedPnl.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
-                                </div>
-                                <div className="text-[10px] text-gray-500">Closed Trades</div>
-                            </div>
-                            <div className="bg-gray-900/80 border border-gray-800 rounded-xl p-3">
-                                <div className="text-[10px] uppercase font-bold text-gray-400">{isFnoMode ? 'Est. Futures Margin' : 'Capital Invested'}</div>
-                                <div className="text-lg font-black text-white mt-0.5">
-                                    ₹{marginUsed.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
-                                </div>
-                                <div className="text-[10px] text-gray-500">{isFnoMode ? '~20% of Notional' : '100% Equity Value'}</div>
-                            </div>
-                            <div className="bg-gray-900/80 border border-gray-800 rounded-xl p-3">
-                                <div className="text-[10px] uppercase font-bold text-gray-400">Win / Loss</div>
-                                <div className="text-lg font-black text-white mt-0.5">
-                                    <span className="text-emerald-400">{summary.wins || 0}W</span>
-                                    <span className="text-gray-600 mx-1">/</span>
-                                    <span className="text-rose-400">{summary.losses || 0}L</span>
-                                </div>
-                                <div className="text-[10px] text-gray-500">Top {summary.total_count || 0} News Picks</div>
-                            </div>
+                        <div className="flex items-center gap-2 flex-shrink-0">
+                            <button
+                                type="button"
+                                onClick={onAutoPick}
+                                disabled={loading}
+                                className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition flex items-center space-x-1.5">
+                                <i className={`fa-solid fa-wand-magic-sparkles ${loading ? 'fa-spin' : ''}`}></i>
+                                <span>Auto-Pick Top 5</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={onRefresh}
+                                disabled={loading}
+                                className="px-3 py-1.5 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-200 text-xs font-semibold border border-gray-700 transition flex items-center space-x-1.5">
+                                <i className={`fa-solid fa-arrows-rotate ${loading ? 'fa-spin' : ''}`}></i>
+                                <span>Refresh</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={onReset}
+                                disabled={loading}
+                                className="px-3 py-1.5 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-400 hover:text-white text-xs font-semibold border border-gray-700 transition">
+                                Reset
+                            </button>
                         </div>
                     </div>
 
-                    {/* Active Paper Positions */}
-                    {loading && trades.length === 0 ? (
-                        <div className="text-center py-16 text-gray-400">
-                            <i className="fa-solid fa-circle-notch fa-spin text-4xl text-emerald-500 mb-3"></i>
-                            <p className="text-sm font-medium">Scanning yesterday &amp; today's news and opening positions...</p>
-                        </div>
-                    ) : trades.length === 0 ? (
-                        <div className="glass-panel rounded-2xl p-10 text-center border border-gray-800">
-                            <i className="fa-solid fa-newspaper text-4xl text-gray-600 mb-3"></i>
-                            <p className="text-sm font-semibold text-gray-300">No news-based paper positions yet.</p>
-                            <p className="text-xs text-gray-500 mt-1">Click "Auto-Pick Top 5 News" above to scan yesterday &amp; today's catalysts and buy at today's open.</p>
-                        </div>
-                    ) : (
-                        <div className="space-y-4">
-                            {trades.map((t, idx) => {
-                                const isProfit = Number(t.pnl || 0) >= 0;
-                                const isLong = t.side === 'LONG';
-                                const isClosed = t.status === 'CLOSED';
-                                return (
-                                    <div key={t.id} className={`glass-panel rounded-2xl p-4 sm:p-5 border transition ${isClosed ? 'border-gray-800 opacity-80' : (isProfit ? 'border-emerald-500/35 hover:border-emerald-400/60' : 'border-rose-500/35 hover:border-rose-400/60')}`}>
-                                        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                                            {/* Left: Symbol + News Reason */}
-                                            <div className="flex-1 min-w-0 space-y-1.5">
-                                                <div className="flex items-center flex-wrap gap-2">
-                                                    <span className="text-xs font-mono text-gray-500">#{idx + 1}</span>
-                                                    <span className="text-sm font-black px-2.5 py-0.5 rounded-lg bg-blue-500/15 text-blue-300 border border-blue-500/30">
-                                                        {t.symbol} {isFnoMode ? 'FUT' : 'EQ'}
-                                                    </span>
-                                                    {!isFnoMode && (
-                                                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded border ${t.is_fno ? 'bg-purple-500/15 text-purple-300 border-purple-500/30' : 'bg-gray-800 text-gray-300 border-gray-700'}`}>
-                                                            {t.is_fno ? 'F&O Stock' : 'Non-F&O Cash'}
-                                                        </span>
-                                                    )}
-                                                    <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-md border ${isLong ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40' : 'bg-rose-500/15 text-rose-300 border-rose-500/40'}`}>
-                                                        {isLong ? (isFnoMode ? '▲ LONG FUT' : '▲ BUY EQ') : (isFnoMode ? '▼ SHORT FUT' : '▼ SELL EQ')}
-                                                    </span>
-                                                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-gray-900 text-amber-300 border border-gray-800">
-                                                        {t.trigger_keyword || 'NEWS'}
-                                                    </span>
-                                                    {isClosed && (
-                                                        <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-gray-800 text-gray-300 border border-gray-700">
-                                                            CLOSED
-                                                        </span>
-                                                    )}
-                                                </div>
-                                                <div className="text-xs font-semibold text-white">
-                                                    {t.company_name} <span className="text-gray-500 font-normal">• {t.news_source} ({t.announced_at})</span>
-                                                </div>
-                                                <p className="text-xs text-gray-300 line-clamp-2">
-                                                    📰 {t.news_headline}
-                                                </p>
-                                                <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                                                    {t.conviction_score > 0 && (
-                                                        <span className="text-[10px] font-extrabold px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
-                                                            Score {t.conviction_score}/100
-                                                        </span>
-                                                    )}
-                                                    {(t.criteria_tags || []).map((tag, ti) => (
-                                                        <span key={ti} className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-gray-900 text-gray-300 border border-gray-800">
-                                                            {tag}
-                                                        </span>
-                                                    ))}
-                                                    {(t.support_1 > 0 || t.resistance_1 > 0) && (
-                                                        <span className="text-[10px] font-mono text-gray-400 ml-1">
-                                                            S1 ₹{t.support_1} | R1 ₹{t.resistance_1}
-                                                        </span>
-                                                    )}
-                                                </div>
-                                            </div>
-
-                                            {/* Mini 20D Chart */}
-                                            {t.chart_closes && t.chart_closes.length >= 2 && (
-                                                <div className="hidden xl:flex flex-col items-center bg-gray-900/70 border border-gray-800 rounded-xl px-3 py-2 flex-shrink-0">
-                                                    <div className="text-[9px] uppercase font-bold text-gray-500 mb-1">20D Chart</div>
-                                                    <MiniSparkline closes={t.chart_closes} isPositive={isProfit} />
-                                                </div>
-                                            )}
-
-                                            {/* Middle: Lots / Qty, Open Price, Live CMP */}
-                                            <div className="grid grid-cols-3 sm:grid-cols-4 gap-3 items-center flex-shrink-0">
-                                                <div className="bg-gray-900/90 border border-gray-800 rounded-xl p-2.5 text-center">
-                                                    <div className="text-[10px] text-gray-400 uppercase font-bold">{isFnoMode ? 'Lots / Qty' : 'Stock Qty'}</div>
-                                                    {isFnoMode ? (
-                                                        <>
-                                                            <div className="flex items-center justify-center space-x-1.5 mt-1">
+                    {/* Clean Zerodha-style Positions Table */}
+                    <div className="bg-gray-900/90 border border-gray-800 rounded-xl overflow-hidden">
+                        {loading && trades.length === 0 ? (
+                            <div className="text-center py-14 text-gray-400">
+                                <i className="fa-solid fa-circle-notch fa-spin text-2xl text-blue-400 mb-2"></i>
+                                <p className="text-xs">Loading positions...</p>
+                            </div>
+                        ) : trades.length === 0 ? (
+                            <div className="text-center py-14 text-gray-400">
+                                <p className="text-sm font-medium text-gray-300">No open positions</p>
+                                <p className="text-xs text-gray-500 mt-1">Click "Auto-Pick Top 5" to open today's news-based trades.</p>
+                            </div>
+                        ) : (
+                            <div className="overflow-x-auto">
+                                <table className="w-full text-left border-collapse">
+                                    <thead>
+                                        <tr className="border-b border-gray-800 text-[11px] font-medium text-gray-400 bg-gray-950/40">
+                                            <th className="py-3 px-4">Product</th>
+                                            <th className="py-3 px-4">Instrument</th>
+                                            <th className="py-3 px-4 text-right">Qty.</th>
+                                            <th className="py-3 px-4 text-right">Avg. Open</th>
+                                            <th className="py-3 px-4 text-right">LTP</th>
+                                            <th className="py-3 px-4 text-right">P&amp;L</th>
+                                            <th className="py-3 px-4 text-right">Chg.</th>
+                                            <th className="py-3 px-4 text-center hidden lg:table-cell">20D</th>
+                                            <th className="py-3 px-4 text-right">Action</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-gray-800/70 text-xs">
+                                        {trades.map((t) => {
+                                            const isProfit = Number(t.pnl || 0) >= 0;
+                                            const isLong = t.side === 'LONG';
+                                            const isClosed = t.status === 'CLOSED';
+                                            const isExpanded = expandedId === t.id;
+                                            return (
+                                                <React.Fragment key={t.id}>
+                                                    <tr className={`hover:bg-gray-800/40 transition ${isClosed ? 'opacity-60' : ''}`}>
+                                                        <td className="py-3.5 px-4 whitespace-nowrap">
+                                                            <span className={`inline-block text-[10px] font-semibold px-2 py-0.5 rounded ${isFnoMode ? 'bg-amber-500/10 text-amber-300' : 'bg-blue-500/10 text-blue-300'}`}>
+                                                                {isFnoMode ? 'NRML' : 'CNC'}
+                                                            </span>
+                                                            <span className={`ml-1.5 text-[10px] font-bold ${isLong ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                                                {isLong ? 'BUY' : 'SELL'}
+                                                            </span>
+                                                        </td>
+                                                        <td className="py-3.5 px-4 max-w-xs sm:max-w-md">
+                                                            <div className="flex items-center space-x-2">
+                                                                <span className="font-bold text-white">{t.symbol}</span>
+                                                                <span className="text-[10px] text-gray-500">{isFnoMode ? 'FUT' : (t.is_fno ? 'NSE F&O' : 'NSE EQ')}</span>
+                                                                {t.conviction_score > 0 && (
+                                                                    <span className="text-[10px] text-amber-400/90 font-mono">({t.conviction_score}%)</span>
+                                                                )}
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => setExpandedId(isExpanded ? null : t.id)}
+                                                                    className="text-[10px] text-blue-400 hover:text-blue-300 underline ml-1">
+                                                                    {isExpanded ? 'Hide' : 'News'}
+                                                                </button>
+                                                            </div>
+                                                            <div className="text-[11px] text-gray-400 truncate mt-0.5" title={t.news_headline}>
+                                                                {t.news_headline}
+                                                            </div>
+                                                        </td>
+                                                        <td className="py-3.5 px-4 text-right whitespace-nowrap tabular-nums">
+                                                            <div className="inline-flex items-center space-x-1">
+                                                                {!isClosed && !isFnoMode && (
+                                                                    <button type="button" onClick={() => onUpdateQty(t.id, { quantity: Math.max(1, (t.quantity || 1) - 10) })} className="px-1 py-0.5 rounded bg-gray-800 hover:bg-gray-700 text-gray-400 text-[10px]">-10</button>
+                                                                )}
                                                                 {!isClosed && (
                                                                     <button
                                                                         type="button"
-                                                                        onClick={() => onUpdateQty(t.id, { lots: Math.max(1, (t.lots || 1) - 1) })}
-                                                                        className="w-5 h-5 rounded bg-gray-800 hover:bg-gray-700 text-gray-300 text-xs font-bold">-</button>
+                                                                        onClick={() => isFnoMode
+                                                                            ? onUpdateQty(t.id, { lots: Math.max(1, (t.lots || 1) - 1) })
+                                                                            : onUpdateQty(t.id, { quantity: Math.max(1, (t.quantity || 1) - 1) })}
+                                                                        className="w-5 h-5 rounded bg-gray-800 hover:bg-gray-700 text-gray-300 text-[11px]">-</button>
                                                                 )}
-                                                                <span className="text-xs font-black text-white">{t.lots || 1}L ({t.quantity})</span>
+                                                                <span className="font-semibold text-white px-1">
+                                                                    {t.quantity}{isFnoMode ? ` (${t.lots || 1}L)` : ''}
+                                                                </span>
                                                                 {!isClosed && (
                                                                     <button
                                                                         type="button"
-                                                                        onClick={() => onUpdateQty(t.id, { lots: (t.lots || 1) + 1 })}
-                                                                        className="w-5 h-5 rounded bg-gray-800 hover:bg-gray-700 text-gray-300 text-xs font-bold">+</button>
+                                                                        onClick={() => isFnoMode
+                                                                            ? onUpdateQty(t.id, { lots: (t.lots || 1) + 1 })
+                                                                            : onUpdateQty(t.id, { quantity: (t.quantity || 1) + 1 })}
+                                                                        className="w-5 h-5 rounded bg-gray-800 hover:bg-gray-700 text-gray-300 text-[11px]">+</button>
+                                                                )}
+                                                                {!isClosed && !isFnoMode && (
+                                                                    <button type="button" onClick={() => onUpdateQty(t.id, { quantity: (t.quantity || 1) + 10 })} className="px-1 py-0.5 rounded bg-gray-800 hover:bg-gray-700 text-gray-400 text-[10px]">+10</button>
                                                                 )}
                                                             </div>
-                                                            <div className="text-[9px] text-gray-500 mt-0.5">1 Lot = {t.lot_size}</div>
-                                                        </>
-                                                    ) : (
-                                                        <>
-                                                            <div className="flex items-center justify-center space-x-1 mt-1">
-                                                                {!isClosed && (
-                                                                    <>
-                                                                        <button
-                                                                            type="button"
-                                                                            onClick={() => onUpdateQty(t.id, { quantity: Math.max(1, (t.quantity || 1) - 10) })}
-                                                                            className="px-1.5 h-5 rounded bg-gray-800 hover:bg-gray-700 text-gray-300 text-[10px] font-bold">-10</button>
-                                                                        <button
-                                                                            type="button"
-                                                                            onClick={() => onUpdateQty(t.id, { quantity: Math.max(1, (t.quantity || 1) - 1) })}
-                                                                            className="w-5 h-5 rounded bg-gray-800 hover:bg-gray-700 text-gray-300 text-xs font-bold">-</button>
-                                                                    </>
-                                                                )}
-                                                                <span className="text-xs font-black text-white px-1">{t.quantity}</span>
-                                                                {!isClosed && (
-                                                                    <>
-                                                                        <button
-                                                                            type="button"
-                                                                            onClick={() => onUpdateQty(t.id, { quantity: (t.quantity || 1) + 1 })}
-                                                                            className="w-5 h-5 rounded bg-gray-800 hover:bg-gray-700 text-gray-300 text-xs font-bold">+</button>
-                                                                        <button
-                                                                            type="button"
-                                                                            onClick={() => onUpdateQty(t.id, { quantity: (t.quantity || 1) + 10 })}
-                                                                            className="px-1.5 h-5 rounded bg-gray-800 hover:bg-gray-700 text-gray-300 text-[10px] font-bold">+10</button>
-                                                                    </>
-                                                                )}
+                                                        </td>
+                                                        <td className="py-3.5 px-4 text-right text-gray-300 tabular-nums whitespace-nowrap">
+                                                            ₹{Number(t.entry_price || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                                        </td>
+                                                        <td className="py-3.5 px-4 text-right text-white font-medium tabular-nums whitespace-nowrap">
+                                                            ₹{Number(t.current_price || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                                        </td>
+                                                        <td className={`py-3.5 px-4 text-right font-bold tabular-nums whitespace-nowrap ${isProfit ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                                            {isProfit ? '+' : ''}₹{Number(t.pnl || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                                        </td>
+                                                        <td className={`py-3.5 px-4 text-right font-medium tabular-nums whitespace-nowrap ${isProfit ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                                            {t.pnl_pct >= 0 ? '+' : ''}{t.pnl_pct}%
+                                                        </td>
+                                                        <td className="py-3.5 px-4 text-center hidden lg:table-cell">
+                                                            <div className="inline-block">
+                                                                <MiniSparkline closes={t.chart_closes} isPositive={isProfit} />
                                                             </div>
-                                                            <div className="text-[9px] text-gray-500 mt-0.5">Multiple Qty</div>
-                                                        </>
+                                                        </td>
+                                                        <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                                                            {!isClosed ? (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => onCloseTrade(t.id)}
+                                                                    className="px-2.5 py-1 rounded bg-rose-500/15 hover:bg-rose-600 text-rose-300 hover:text-white border border-rose-500/30 text-[11px] font-semibold transition">
+                                                                    Exit
+                                                                </button>
+                                                            ) : (
+                                                                <span className="text-[11px] text-gray-500">Closed</span>
+                                                            )}
+                                                        </td>
+                                                    </tr>
+                                                    {isExpanded && (
+                                                        <tr className="bg-gray-950/60">
+                                                            <td colSpan="9" className="px-4 py-3 text-xs text-gray-300">
+                                                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                                                    <div className="space-y-1">
+                                                                        <div className="text-white font-medium">{t.news_headline}</div>
+                                                                        <div className="text-[11px] text-gray-400">
+                                                                            {t.company_name} • {t.news_source} ({t.announced_at})
+                                                                            {(t.support_1 > 0 || t.resistance_1 > 0) && ` • S1 ₹${t.support_1} | R1 ₹${t.resistance_1}`}
+                                                                        </div>
+                                                                    </div>
+                                                                    <div className="flex flex-wrap gap-1.5">
+                                                                        {(t.criteria_tags || []).map((tag, ti) => (
+                                                                            <span key={ti} className="text-[10px] px-2 py-0.5 rounded bg-gray-800 text-gray-300 border border-gray-700">
+                                                                                {tag}
+                                                                            </span>
+                                                                        ))}
+                                                                    </div>
+                                                                </div>
+                                                            </td>
+                                                        </tr>
                                                     )}
-                                                </div>
-
-                                                <div className="bg-gray-900/90 border border-gray-800 rounded-xl p-2.5 text-center">
-                                                    <div className="text-[10px] text-gray-400 uppercase font-bold">Open Entry</div>
-                                                    <div className="text-xs font-black text-white mt-1">₹{Number(t.entry_price || 0).toLocaleString('en-IN')}</div>
-                                                    <div className="text-[9px] text-gray-500 mt-0.5">At Market Open</div>
-                                                </div>
-
-                                                <div className="bg-gray-900/90 border border-gray-800 rounded-xl p-2.5 text-center">
-                                                    <div className="text-[10px] text-gray-400 uppercase font-bold">{isClosed ? 'Exit Price' : 'Live CMP'}</div>
-                                                    <div className="text-xs font-black text-blue-300 mt-1">₹{Number(t.current_price || 0).toLocaleString('en-IN')}</div>
-                                                    <div className="text-[9px] text-gray-500 mt-0.5">{isFnoMode ? 'Margin' : 'Value'} ~₹{Math.round(t.est_margin || 0).toLocaleString('en-IN')}</div>
-                                                </div>
-
-                                                <div className={`col-span-3 sm:col-span-1 rounded-xl p-2.5 text-center border ${isProfit ? 'bg-emerald-500/10 border-emerald-500/30' : 'bg-rose-500/10 border-rose-500/30'}`}>
-                                                    <div className="text-[10px] text-gray-300 uppercase font-bold">Live P&amp;L</div>
-                                                    <div className={`text-sm font-black mt-0.5 ${isProfit ? 'text-emerald-400' : 'text-rose-400'}`}>
-                                                        {isProfit ? '+' : ''}₹{Number(t.pnl || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
-                                                    </div>
-                                                    <div className={`text-[10px] font-bold ${isProfit ? 'text-emerald-300' : 'text-rose-300'}`}>
-                                                        {t.pnl_pct >= 0 ? '+' : ''}{t.pnl_pct}% ({t.margin_roi_pct >= 0 ? '+' : ''}{t.margin_roi_pct}% ROI)
-                                                    </div>
-                                                </div>
-                                            </div>
-
-                                            {/* Right: Action */}
-                                            <div className="flex items-center justify-end gap-2 flex-shrink-0">
-                                                {!isClosed ? (
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => onCloseTrade(t.id)}
-                                                        className="px-3 py-2 rounded-xl bg-rose-600/20 hover:bg-rose-600 text-rose-300 hover:text-white border border-rose-500/40 text-xs font-bold transition whitespace-nowrap">
-                                                        Exit Trade
-                                                    </button>
-                                                ) : (
-                                                    <span className="text-[10px] text-gray-500 font-mono">
-                                                        Exited {t.closed_at || ''}
-                                                    </span>
-                                                )}
-                                            </div>
-                                        </div>
-                                    </div>
-                                );
-                            })}
-                        </div>
-                    )}
+                                                </React.Fragment>
+                                            );
+                                        })}
+                                    </tbody>
+                                    <tfoot>
+                                        <tr className="border-t border-gray-800 bg-gray-950/50 text-xs font-bold">
+                                            <td colSpan="5" className="py-3 px-4 text-right text-gray-400">Total P&amp;L</td>
+                                            <td className={`py-3 px-4 text-right tabular-nums ${totalPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                                {totalPnl >= 0 ? '+' : ''}₹{totalPnl.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                            </td>
+                                            <td colSpan="3" className="py-3 px-4 text-right text-[11px] text-gray-500 font-normal">
+                                                {summary.wins || 0}W / {summary.losses || 0}L
+                                            </td>
+                                        </tr>
+                                    </tfoot>
+                                </table>
+                            </div>
+                        )}
+                    </div>
 
                     {/* Closed Trades History */}
                     {closedTrades.length > 0 && (
-                        <div className="glass-panel rounded-2xl p-5 border border-gray-800 space-y-3">
-                            <h3 className="text-sm font-bold text-white flex items-center space-x-2">
-                                <i className="fa-solid fa-clock-rotate-left text-gray-400"></i>
-                                <span>Closed Paper Trades History</span>
-                            </h3>
+                        <div className="bg-gray-900/90 border border-gray-800 rounded-xl overflow-hidden">
+                            <div className="px-4 py-3 border-b border-gray-800 flex items-center justify-between">
+                                <span className="text-xs font-bold text-gray-300">Closed Trades ({closedTrades.length})</span>
+                            </div>
                             <div className="overflow-x-auto">
-                                <table className="w-full text-xs text-left">
-                                    <thead className="text-[10px] uppercase text-gray-400 border-b border-gray-800">
+                                <table className="w-full text-xs text-left border-collapse">
+                                    <thead className="text-[11px] text-gray-400 border-b border-gray-800 bg-gray-950/40">
                                         <tr>
-                                            <th className="py-2 pr-3">Symbol</th>
-                                            <th className="py-2 pr-3">Side</th>
-                                            <th className="py-2 pr-3">Qty</th>
-                                            <th className="py-2 pr-3">Entry (Open)</th>
-                                            <th className="py-2 pr-3">Exit</th>
-                                            <th className="py-2 pr-3">Realized P&amp;L</th>
-                                            <th className="py-2">Closed At</th>
+                                            <th className="py-2.5 px-4">Instrument</th>
+                                            <th className="py-2.5 px-4">Side</th>
+                                            <th className="py-2.5 px-4 text-right">Qty.</th>
+                                            <th className="py-2.5 px-4 text-right">Avg. Open</th>
+                                            <th className="py-2.5 px-4 text-right">Exit</th>
+                                            <th className="py-2.5 px-4 text-right">Realized P&amp;L</th>
+                                            <th className="py-2.5 px-4 text-right">Closed At</th>
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y divide-gray-800/60">
                                         {closedTrades.map(ct => {
                                             const pos = Number(ct.pnl || 0) >= 0;
                                             return (
-                                                <tr key={ct.id + '_hist'} className="text-gray-300">
-                                                    <td className="py-2 pr-3 font-bold text-white">{ct.symbol} {isFnoMode ? 'FUT' : 'EQ'}</td>
-                                                    <td className="py-2 pr-3">{ct.side}</td>
-                                                    <td className="py-2 pr-3">{ct.quantity}{isFnoMode ? ` (${ct.lots}L)` : ''}</td>
-                                                    <td className="py-2 pr-3">₹{ct.entry_price}</td>
-                                                    <td className="py-2 pr-3">₹{ct.exit_price}</td>
-                                                    <td className={`py-2 pr-3 font-bold ${pos ? 'text-emerald-400' : 'text-rose-400'}`}>
-                                                        {pos ? '+' : ''}₹{Number(ct.pnl || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                                                <tr key={ct.id + '_hist'} className="text-gray-300 hover:bg-gray-800/30">
+                                                    <td className="py-2.5 px-4 font-semibold text-white">{ct.symbol} {isFnoMode ? 'FUT' : 'EQ'}</td>
+                                                    <td className="py-2.5 px-4">{ct.side}</td>
+                                                    <td className="py-2.5 px-4 text-right tabular-nums">{ct.quantity}{isFnoMode ? ` (${ct.lots}L)` : ''}</td>
+                                                    <td className="py-2.5 px-4 text-right tabular-nums">₹{ct.entry_price}</td>
+                                                    <td className="py-2.5 px-4 text-right tabular-nums">₹{ct.exit_price}</td>
+                                                    <td className={`py-2.5 px-4 text-right font-bold tabular-nums ${pos ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                                        {pos ? '+' : ''}₹{Number(ct.pnl || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                                     </td>
-                                                    <td className="py-2 text-gray-500">{ct.closed_at || '-'}</td>
+                                                    <td className="py-2.5 px-4 text-right text-gray-500">{ct.closed_at || '-'}</td>
                                                 </tr>
                                             );
                                         })}
