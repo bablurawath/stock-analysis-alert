@@ -54,7 +54,9 @@ from paper_trading_service import (
     update_paper_trade_qty,
     close_paper_trade,
     reset_paper_portfolio,
-    ensure_opening_paper_trades_for_today
+    prepare_premarket_paper_trades_for_today,
+    ensure_opening_paper_trades_for_today,
+    scan_intraday_breaking_paper_trades
 )
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -137,8 +139,12 @@ def background_worker():
                 if now_ist.hour >= 8:
                     broadcast_today_fno_results(force=False)
                     broadcast_morning_high_impact_news(force=False)
+                if (now_ist.hour == 8 and now_ist.minute >= 45) or (now_ist.hour == 9 and now_ist.minute < 15):
+                    prepare_premarket_paper_trades_for_today()
                 if (now_ist.hour == 9 and now_ist.minute >= 15) or now_ist.hour >= 10:
                     ensure_opening_paper_trades_for_today()
+                if 9 <= now_ist.hour <= 15:
+                    scan_intraday_breaking_paper_trades(max_extra_per_day=2)
                 if (now_ist.hour == 9 and now_ist.minute >= 30) or now_ist.hour >= 10:
                     broadcast_upcoming_3day_iv_radar(force=False)
                 if now_ist.hour == 14 and now_ist.minute >= 30:

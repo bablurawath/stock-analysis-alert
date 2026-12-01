@@ -619,9 +619,20 @@ def get_paper_portfolio(mode: str = "fno", auto_create: bool = True) -> Dict[str
             for sym, info in zip(active_symbols, results):
                 live_map[sym] = info
 
-    # Execute PENDING_OPEN trades at real opening/live price once market opens
-    activated = False
+    # If market is now open:
+    # - If trades were queued on a PREVIOUS day (trade_date < today_str) and never opened,
+    #   re-pick fresh Top 5 so overnight & morning news are included!
+    # - If trades were queued TODAY pre-market (trade_date == today_str), execute them at real open/LTP.
     if market.get("is_open"):
+        all_pending_from_prev_day = (
+            bool(trades)
+            and bucket.get("trade_date") != today_str
+            and all(t.get("status") == "PENDING_OPEN" for t in trades)
+        )
+        if all_pending_from_prev_day:
+            return auto_pick_and_buy_top5(mode=mode, force_refresh=True)
+
+        activated = False
         for t in trades:
             if t.get("status") == "PENDING_OPEN":
                 pinfo = live_map.get(t["symbol"], {})
@@ -750,6 +761,28 @@ def reset_paper_portfolio(mode: str = "fno") -> Dict[str, Any]:
     return auto_pick_and_buy_top5(mode=mode, force_refresh=True)
 
 
+def prepare_premarket_paper_trades_for_today() -> None:
+    """
+    Called by background_worker during pre-market (08:45-09:14 AM IST) on weekdays.
+    Re-scans yesterday + overnight + morning news once before market open and queues
+    today's fresh Top 5 F&O and Stock picks as PENDING_OPEN for 09:15 AM execution.
+    """
+    now_ist = get_ist_now()
+    market = get_market_status(now_ist)
+    if market.get("phase") != "PRE_MARKET":
+        return
+    today_str = now_ist.strftime("%Y-%m-%d")
+    store = _load_paper_store()
+    for m in ("fno", "stock"):
+        bucket = store.get(m) or _empty_bucket()
+        if bucket.get("trade_date") != today_str:
+            try:
+                auto_pick_and_buy_top5(mode=m, force_refresh=True)
+                print(f"[Paper Trading] Pre-market rescan queued Top 5 {m.upper()} picks for {today_str} 09:15 AM open.")
+            except Exception as e:
+                print(f"[Paper Trading] Pre-market rescan error for {m}: {e}")
+
+
 def ensure_opening_paper_trades_for_today() -> None:
     """
     Called by background_worker from 09:15 AM IST onwards on market days.
@@ -764,8 +797,11 @@ def ensure_opening_paper_trades_for_today() -> None:
     store = _load_paper_store()
     for m in ("fno", "stock"):
         bucket = store.get(m) or _empty_bucket()
-        has_pending = any(t.get("status") == "PENDING_OPEN" for t in bucket.get("trades", []))
-        if has_pending:
+        has_pending_today = (
+            bucket.get("trade_date") == today_str
+            and any(t.get("status") == "PENDING_OPEN" for t in bucket.get("trades", []))
+        )
+        if has_pending_today:
             get_paper_portfolio(mode=m, auto_create=False)
         elif bucket.get("trade_date") != today_str or not bucket.get("trades"):
             try:
@@ -773,3 +809,105 @@ def ensure_opening_paper_trades_for_today() -> None:
                 print(f"[Paper Trading] Auto-entered Top 5 {m.upper()} trades at market open ({today_str}).")
             except Exception as e:
                 print(f"[Paper Trading] Auto-entry error for {m}: {e}")
+
+
+_LAST_INTRADAY_SCAN_TS = 0.0
+
+
+def scan_intraday_breaking_paper_trades(max_extra_per_day: int = 2) -> None:
+    """
+    Runs during live market hours (09:20 AM - 15:15 PM IST) every ~5 minutes.
+    If very bullish (EXPLOSIVE_BULLISH / score >= 8) or very bearish (SEVERE_BEARISH / score <= -8)
+    breaking news arrives mid-day, adds up to `max_extra_per_day` (1-2) extra stocks at real live LTP.
+    """
+    global _LAST_INTRADAY_SCAN_TS
+    now_ts = time.time()
+    if now_ts - _LAST_INTRADAY_SCAN_TS < 300:
+        return
+
+    now_ist = get_ist_now()
+    market = get_market_status(now_ist)
+    if not market.get("is_open") or market.get("is_opening_window"):
+        return
+    # Stop adding new intraday positions in the last 15 mins (after 15:15 PM)
+    if now_ist.hour == 15 and now_ist.minute > 15:
+        return
+
+    _LAST_INTRADAY_SCAN_TS = now_ts
+    today_str = now_ist.strftime("%Y-%m-%d")
+    today_open_dt = now_ist.replace(hour=9, minute=15, second=0, microsecond=0)
+    store = _load_paper_store()
+
+    for m in ("fno", "stock"):
+        bucket = store.get(m) or _empty_bucket()
+        if bucket.get("trade_date") != today_str:
+            continue
+
+        existing_trades = bucket.get("trades", [])
+        intraday_added = sum(1 for t in existing_trades if t.get("is_intraday_add"))
+        remaining_slots = max_extra_per_day - intraday_added
+        if remaining_slots <= 0:
+            continue
+
+        existing_syms = {t.get("symbol") for t in existing_trades}
+        if m == "fno":
+            raw_pool = get_high_impact_news_catalysts(force_refresh=True, include_case_studies=False)
+            pool = [
+                c for c in raw_pool
+                if c.get("is_fno")
+                and not c.get("is_case_study")
+                and (c.get("symbol") or "").strip().upper() in NSE_FNO_SYMBOLS
+            ]
+        else:
+            pool = _scan_all_equity_news_candidates()
+
+        strong_candidates: List[Dict[str, Any]] = []
+        for c in pool:
+            sym = (c.get("symbol") or "").strip().upper()
+            if not sym or sym in existing_syms:
+                continue
+            clf = c.get("classification", {})
+            sev = clf.get("severity", "NORMAL")
+            direction = clf.get("direction", "NEUTRAL")
+            score = abs(int(c.get("sentiment_analysis", {}).get("score", 0) or 0))
+            is_very_strong = (
+                sev in ("CRITICAL_SHOCK", "CRITICAL_RALLY")
+                or direction in ("EXPLOSIVE_BULLISH", "SEVERE_BEARISH")
+                or score >= 8
+            )
+            if not is_very_strong:
+                continue
+            news_dt = parse_news_datetime(c.get("announced_at", ""))
+            if news_dt < today_open_dt and c.get("is_digested"):
+                continue
+            strong_candidates.append(c)
+
+        if not strong_candidates:
+            continue
+
+        strong_candidates.sort(
+            key=lambda x: abs(int(x.get("sentiment_analysis", {}).get("score", 0) or 0)),
+            reverse=True,
+        )
+        chosen = strong_candidates[:remaining_slots]
+        syms = [(x.get("symbol") or "").strip().upper() for x in chosen]
+        price_map: Dict[str, Dict[str, float]] = {}
+        with ThreadPoolExecutor(max_workers=2) as ex:
+            for sym, info in zip(syms, list(ex.map(get_open_and_live_price, syms))):
+                price_map[sym] = info
+
+        added_any = False
+        for item in chosen:
+            sym = (item.get("symbol") or "").strip().upper()
+            built = _build_trade_from_catalyst(item, price_map.get(sym, {}), today_str, mode=m, market=market)
+            if built:
+                built["is_intraday_add"] = True
+                built["entry_note"] = "Intraday Breaking News Add (Live LTP)"
+                existing_trades.append(built)
+                added_any = True
+                print(f"[Paper Trading] Added intraday breaking-news {m.upper()} stock: {sym} @ ₹{built['entry_price']}")
+
+        if added_any:
+            bucket["trades"] = existing_trades
+            store[m] = bucket
+            _save_paper_store(store)
