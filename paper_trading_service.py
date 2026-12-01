@@ -32,6 +32,50 @@ def _normalize_mode(mode: str) -> str:
     return "stock" if (mode or "").strip().lower() == "stock" else "fno"
 
 
+def get_market_status(now_ist: Optional[datetime] = None) -> Dict[str, Any]:
+    """Returns whether NSE cash/F&O market is currently live (Mon-Fri 09:15-15:30 IST)."""
+    if now_ist is None:
+        now_ist = get_ist_now()
+    if now_ist.weekday() >= 5:
+        return {
+            "is_open": False,
+            "is_opening_window": False,
+            "phase": "WEEKEND",
+            "label": "Market Closed (Weekend) — Queued for Next 09:15 AM Open",
+        }
+    m_open = now_ist.replace(hour=9, minute=15, second=0, microsecond=0)
+    m_open_end = now_ist.replace(hour=9, minute=20, second=59, microsecond=999999)
+    m_close = now_ist.replace(hour=15, minute=30, second=0, microsecond=0)
+
+    if now_ist < m_open:
+        return {
+            "is_open": False,
+            "is_opening_window": False,
+            "phase": "PRE_MARKET",
+            "label": "Pre-Market — Queued for 09:15 AM Open",
+        }
+    if m_open <= now_ist <= m_open_end:
+        return {
+            "is_open": True,
+            "is_opening_window": True,
+            "phase": "OPENING_WINDOW",
+            "label": "Market Open (09:15–09:20 Entry Window)",
+        }
+    if m_open_end < now_ist <= m_close:
+        return {
+            "is_open": True,
+            "is_opening_window": False,
+            "phase": "LIVE_MARKET",
+            "label": "Market Open (Live LTP Execution)",
+        }
+    return {
+        "is_open": False,
+        "is_opening_window": False,
+        "phase": "POST_MARKET",
+        "label": "Market Closed (After 3:30 PM) — Queued for Next 09:15 AM Open",
+    }
+
+
 def _empty_bucket() -> Dict[str, Any]:
     return {"trade_date": "", "trades": [], "closed_trades": []}
 
@@ -374,36 +418,53 @@ def _build_trade_from_catalyst(
     price_info: Dict[str, float],
     today_str: str,
     mode: str = "fno",
+    market: Optional[Dict[str, Any]] = None,
 ) -> Optional[Dict[str, Any]]:
     mode = _normalize_mode(mode)
+    if market is None:
+        market = get_market_status()
+
     sym = (item.get("symbol") or "").strip().upper()
     open_price = price_info.get("open_price") or float(item.get("current_price") or 0.0)
     current_price = price_info.get("current_price") or open_price
-    if open_price <= 0:
+    if current_price <= 0:
         return None
+
+    # Real-price execution rule (zero hindsight / zero assumption):
+    # - During 09:15-09:20 opening window: enter at real today's open_price (status=OPEN)
+    # - During live market after 09:20: enter at real live current_price (status=OPEN, starts at ₹0 P&L)
+    # - When market is closed: queue as PENDING_OPEN at last LTP (status=PENDING_OPEN, ₹0 P&L until 09:15 open)
+    if market.get("is_open"):
+        exec_price = open_price if (market.get("is_opening_window") and open_price > 0) else current_price
+        status = "OPEN"
+        exec_label = "at 09:15 AM Open" if market.get("is_opening_window") else "at Live Market Price"
+    else:
+        exec_price = current_price
+        status = "PENDING_OPEN"
+        exec_label = "Queued for Next 09:15 AM Open"
 
     direction = item.get("classification", {}).get("direction", "MODERATE_BULLISH")
     side = "SHORT" if "BEARISH" in direction else "LONG"
 
     if mode == "fno":
         instrument = "FUTURES"
-        lot_size = get_fno_lot_size(sym, open_price)
+        lot_size = get_fno_lot_size(sym, exec_price)
         if lot_size <= 0:
-            lot_size = max(1, int(round(50000 / open_price)))
+            lot_size = max(1, int(round(50000 / exec_price)))
         lots = 1
         quantity = lot_size * lots
-        notional_value = round(open_price * quantity, 2)
+        notional_value = round(exec_price * quantity, 2)
         est_margin = round(notional_value * 0.20, 2)
-        entry_note = "Bought Futures at Today's Open" if side == "LONG" else "Shorted Futures at Today's Open"
+        entry_note = f"{'Bought' if side == 'LONG' else 'Shorted'} Futures {exec_label}"
     else:
         instrument = "EQUITY"
         lot_size = 1
         lots = 0
         # Default ₹50,000 allocation per stock (user can freely adjust multiple qty)
-        quantity = max(1, int(round(50000 / open_price)))
-        notional_value = round(open_price * quantity, 2)
+        quantity = max(1, int(round(50000 / exec_price)))
+        notional_value = round(exec_price * quantity, 2)
         est_margin = notional_value
-        entry_note = "Bought Stock at Today's Open" if side == "LONG" else "Shorted Stock at Today's Open"
+        entry_note = f"{'Bought' if side == 'LONG' else 'Shorted'} Stock {exec_label}"
 
     return {
         "id": f"paper_{mode}_{today_str}_{sym}_{int(time.time())}",
@@ -417,12 +478,12 @@ def _build_trade_from_catalyst(
         "lots": lots,
         "lot_size": lot_size,
         "quantity": quantity,
-        "entry_price": round(open_price, 2),
+        "entry_price": round(exec_price, 2),
         "entry_note": entry_note,
         "current_price": round(current_price, 2),
         "notional_value": notional_value,
         "est_margin": est_margin,
-        "status": "OPEN",
+        "status": status,
         "exit_price": None,
         "realized_pnl": 0.0,
         "news_headline": item.get("headline", ""),
@@ -452,8 +513,21 @@ def _enrich_live_pnl(trade: Dict[str, Any], live_price_map: Dict[str, Dict[str, 
     qty = int(t.get("quantity") or 0)
     side = t.get("side", "LONG")
     margin = float(t.get("est_margin") or 0.0)
+    status = t.get("status", "OPEN")
 
-    if t.get("status") == "CLOSED":
+    if status == "PENDING_OPEN":
+        pinfo = live_price_map.get(sym, {})
+        cmp = float(pinfo.get("current_price") or t.get("current_price") or entry)
+        if pinfo.get("chart_closes"):
+            t["chart_closes"] = pinfo["chart_closes"]
+        t["current_price"] = round(cmp, 2)
+        t["notional_value"] = round(entry * qty, 2)
+        t["pnl"] = 0.0
+        t["pnl_pct"] = 0.0
+        t["margin_roi_pct"] = 0.0
+        return t
+
+    if status == "CLOSED":
         cmp = float(t.get("exit_price") or entry)
         pnl = float(t.get("realized_pnl") or 0.0)
     else:
@@ -486,12 +560,14 @@ def auto_pick_and_buy_top5(mode: str = "fno", force_refresh: bool = True) -> Dic
     mode = _normalize_mode(mode)
     now_ist = get_ist_now()
     today_str = now_ist.strftime("%Y-%m-%d")
+    market = get_market_status(now_ist)
 
     picks = select_top5_news_stocks(mode=mode, force_refresh=force_refresh)
     if not picks:
         return {
             "status": "NO_NEWS",
             "mode": mode,
+            "market_status": market,
             "message": "No news catalysts found for yesterday or today.",
             "summary": {},
             "trades": [],
@@ -508,7 +584,7 @@ def auto_pick_and_buy_top5(mode: str = "fno", force_refresh: bool = True) -> Dic
     new_trades: List[Dict[str, Any]] = []
     for item in picks:
         sym = (item.get("symbol") or "").strip().upper()
-        built = _build_trade_from_catalyst(item, price_map.get(sym, {}), today_str, mode=mode)
+        built = _build_trade_from_catalyst(item, price_map.get(sym, {}), today_str, mode=mode, market=market)
         if built:
             new_trades.append(built)
 
@@ -525,6 +601,7 @@ def get_paper_portfolio(mode: str = "fno", auto_create: bool = True) -> Dict[str
     mode = _normalize_mode(mode)
     now_ist = get_ist_now()
     today_str = now_ist.strftime("%Y-%m-%d")
+    market = get_market_status(now_ist)
     store = _load_paper_store()
     bucket = store.get(mode) or _empty_bucket()
 
@@ -534,13 +611,36 @@ def get_paper_portfolio(mode: str = "fno", auto_create: bool = True) -> Dict[str
     trades = bucket.get("trades", [])
     closed_trades = bucket.get("closed_trades", [])
 
-    open_symbols = list({t["symbol"] for t in trades if t.get("status") == "OPEN"})
+    active_symbols = list({t["symbol"] for t in trades if t.get("status") in ("OPEN", "PENDING_OPEN")})
     live_map: Dict[str, Dict[str, float]] = {}
-    if open_symbols:
+    if active_symbols:
         with ThreadPoolExecutor(max_workers=5) as ex:
-            results = list(ex.map(get_open_and_live_price, open_symbols))
-            for sym, info in zip(open_symbols, results):
+            results = list(ex.map(get_open_and_live_price, active_symbols))
+            for sym, info in zip(active_symbols, results):
                 live_map[sym] = info
+
+    # Execute PENDING_OPEN trades at real opening/live price once market opens
+    activated = False
+    if market.get("is_open"):
+        for t in trades:
+            if t.get("status") == "PENDING_OPEN":
+                pinfo = live_map.get(t["symbol"], {})
+                real_open = pinfo.get("open_price") or pinfo.get("current_price") or t.get("entry_price") or 0.0
+                real_live = pinfo.get("current_price") or real_open
+                exec_price = real_open if (market.get("is_opening_window") and real_open > 0) else real_live
+                if exec_price > 0:
+                    t["entry_price"] = round(float(exec_price), 2)
+                    t["current_price"] = round(float(real_live), 2)
+                    t["trade_date"] = today_str
+                    t["status"] = "OPEN"
+                    t["entry_note"] = "Executed at 09:15 AM Open" if market.get("is_opening_window") else "Executed at Live Market Price"
+                    t["notional_value"] = round(t["entry_price"] * int(t.get("quantity") or 0), 2)
+                    t["est_margin"] = round(t["notional_value"] * (0.20 if mode == "fno" else 1.0), 2)
+                    activated = True
+        if activated:
+            store[mode]["trade_date"] = today_str
+            store[mode]["trades"] = trades
+            _save_paper_store(store)
 
     enriched_trades = [_enrich_live_pnl(t, live_map) for t in trades]
     enriched_closed = [_enrich_live_pnl(t, {}) for t in closed_trades]
@@ -548,20 +648,22 @@ def get_paper_portfolio(mode: str = "fno", auto_create: bool = True) -> Dict[str
     unrealized_pnl = round(sum(t["pnl"] for t in enriched_trades if t.get("status") == "OPEN"), 2)
     realized_pnl = round(sum(t["pnl"] for t in enriched_closed), 2)
     total_pnl = round(unrealized_pnl + realized_pnl, 2)
-    total_margin = round(sum(t.get("est_margin", 0.0) for t in enriched_trades if t.get("status") == "OPEN"), 2)
-    total_notional = round(sum(t.get("notional_value", 0.0) for t in enriched_trades if t.get("status") == "OPEN"), 2)
+    total_margin = round(sum(t.get("est_margin", 0.0) for t in enriched_trades if t.get("status") in ("OPEN", "PENDING_OPEN")), 2)
+    total_notional = round(sum(t.get("notional_value", 0.0) for t in enriched_trades if t.get("status") in ("OPEN", "PENDING_OPEN")), 2)
     margin_roi_pct = round((unrealized_pnl / total_margin) * 100, 2) if total_margin > 0 else 0.0
 
-    wins = sum(1 for t in enriched_trades if t["pnl"] > 0)
-    losses = sum(1 for t in enriched_trades if t["pnl"] < 0)
+    wins = sum(1 for t in enriched_trades if t.get("status") != "PENDING_OPEN" and t["pnl"] > 0)
+    losses = sum(1 for t in enriched_trades if t.get("status") != "PENDING_OPEN" and t["pnl"] < 0)
 
     return {
         "status": "OK",
         "mode": mode,
+        "market_status": market,
         "trade_date": bucket.get("trade_date") or today_str,
         "updated_at": now_ist.strftime("%d-%m-%Y %I:%M:%S %p IST"),
         "summary": {
             "active_count": sum(1 for t in enriched_trades if t.get("status") == "OPEN"),
+            "pending_count": sum(1 for t in enriched_trades if t.get("status") == "PENDING_OPEN"),
             "total_count": len(enriched_trades),
             "unrealized_pnl": unrealized_pnl,
             "realized_pnl": realized_pnl,
@@ -589,7 +691,7 @@ def update_paper_trade_qty(
     updated = False
 
     for t in bucket.get("trades", []):
-        if t.get("id") == trade_id and t.get("status") == "OPEN":
+        if t.get("id") == trade_id and t.get("status") in ("OPEN", "PENDING_OPEN"):
             if mode == "fno":
                 new_lots = max(1, min(50, int(lots if lots is not None else t.get("lots", 1))))
                 t["lots"] = new_lots
@@ -615,8 +717,11 @@ def close_paper_trade(trade_id: str, mode: str = "fno") -> Dict[str, Any]:
     store = _load_paper_store()
     bucket = store.get(mode) or _empty_bucket()
 
-    for t in bucket.get("trades", []):
-        if t.get("id") == trade_id and t.get("status") == "OPEN":
+    for idx, t in enumerate(bucket.get("trades", [])):
+        if t.get("id") == trade_id and t.get("status") in ("OPEN", "PENDING_OPEN"):
+            if t.get("status") == "PENDING_OPEN":
+                bucket["trades"].pop(idx)
+                break
             pinfo = get_open_and_live_price(t["symbol"])
             exit_price = pinfo.get("current_price") or float(t.get("current_price") or t.get("entry_price") or 0.0)
             entry = float(t.get("entry_price") or 0.0)
@@ -648,14 +753,21 @@ def reset_paper_portfolio(mode: str = "fno") -> Dict[str, Any]:
 def ensure_opening_paper_trades_for_today() -> None:
     """
     Called by background_worker from 09:15 AM IST onwards on market days.
-    Automatically opens today's Top 5 F&O and Top 5 Stock paper trades once per day
-    at the 09:15-09:20 AM market open if not already created for today.
+    Activates any PENDING_OPEN trades or opens today's Top 5 F&O and Top 5 Stock
+    paper trades at real market open/live prices.
     """
-    today_str = get_ist_now().strftime("%Y-%m-%d")
+    now_ist = get_ist_now()
+    market = get_market_status(now_ist)
+    if not market.get("is_open"):
+        return
+    today_str = now_ist.strftime("%Y-%m-%d")
     store = _load_paper_store()
     for m in ("fno", "stock"):
         bucket = store.get(m) or _empty_bucket()
-        if bucket.get("trade_date") != today_str or not bucket.get("trades"):
+        has_pending = any(t.get("status") == "PENDING_OPEN" for t in bucket.get("trades", []))
+        if has_pending:
+            get_paper_portfolio(mode=m, auto_create=False)
+        elif bucket.get("trade_date") != today_str or not bucket.get("trades"):
             try:
                 auto_pick_and_buy_top5(mode=m, force_refresh=True)
                 print(f"[Paper Trading] Auto-entered Top 5 {m.upper()} trades at market open ({today_str}).")
