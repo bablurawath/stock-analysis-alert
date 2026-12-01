@@ -417,6 +417,34 @@ def _bs_option_price(S: float, K: float, T_years: float, sigma: float, opt_type:
     return max(0.05, K * math.exp(-r * T_years) * _norm_cdf(-d2) - S * _norm_cdf(-d1))
 
 
+def _bs_option_greeks(S: float, K: float, T_years: float, sigma: float, opt_type: str = "CE") -> Dict[str, float]:
+    """Computes Black-Scholes Delta, Gamma, daily Theta (₹/day), and Vega (₹ per 1% IV)."""
+    if S <= 0 or K <= 0 or T_years <= 0 or sigma <= 0:
+        return {"delta": 0.0, "gamma": 0.0, "theta_daily": 0.0, "vega_1pct": 0.0}
+    r = 0.065
+    sqrt_t = math.sqrt(T_years)
+    d1 = (math.log(S / K) + (r + 0.5 * sigma * sigma) * T_years) / (sigma * sqrt_t)
+    d2 = d1 - sigma * sqrt_t
+    pdf_d1 = math.exp(-0.5 * d1 * d1) / math.sqrt(2.0 * math.pi)
+    disc = math.exp(-r * T_years)
+
+    gamma = pdf_d1 / (S * sigma * sqrt_t)
+    vega_1pct = (S * pdf_d1 * sqrt_t) / 100.0
+    if opt_type == "CE":
+        delta = _norm_cdf(d1)
+        theta_annual = -(S * pdf_d1 * sigma) / (2.0 * sqrt_t) - r * K * disc * _norm_cdf(d2)
+    else:
+        delta = _norm_cdf(d1) - 1.0
+        theta_annual = -(S * pdf_d1 * sigma) / (2.0 * sqrt_t) + r * K * disc * _norm_cdf(-d2)
+
+    return {
+        "delta": round(delta, 3),
+        "gamma": round(gamma, 5),
+        "theta_daily": round(theta_annual / 365.0, 2),
+        "vega_1pct": round(vega_1pct, 2),
+    }
+
+
 def get_days_to_monthly_expiry(ref_date: Optional[datetime.date] = None) -> int:
     """
     Computes calendar days left to the current NSE monthly F&O expiry (last Tuesday of month)

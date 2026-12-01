@@ -6,7 +6,15 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from fno_service import NSE_FNO_SYMBOLS, get_fno_lot_size
+from fno_service import (
+    NSE_FNO_SYMBOLS,
+    _bs_option_greeks,
+    _bs_option_price,
+    get_days_to_monthly_expiry,
+    get_fno_lot_size,
+    get_iv_analytics,
+    get_strike_step,
+)
 from technicals import get_stock_technicals
 from news_catalyst_service import (
     classify_catalyst,
@@ -29,7 +37,12 @@ YAHOO_HEADERS = {
 
 
 def _normalize_mode(mode: str) -> str:
-    return "stock" if (mode or "").strip().lower() == "stock" else "fno"
+    m = (mode or "").strip().lower()
+    if m == "stock":
+        return "stock"
+    if m in ("options", "option", "ce_pe"):
+        return "options"
+    return "fno"
 
 
 def get_market_status(now_ist: Optional[datetime] = None) -> Dict[str, Any]:
@@ -86,9 +99,10 @@ def _load_paper_store() -> Dict[str, Any]:
             with open(PAPER_TRADES_FILE, "r", encoding="utf-8") as f:
                 data = json.load(f)
                 if isinstance(data, dict):
-                    if "fno" in data or "stock" in data:
+                    if "fno" in data or "stock" in data or "options" in data:
                         return {
                             "fno": data.get("fno") or _empty_bucket(),
+                            "options": data.get("options") or _empty_bucket(),
                             "stock": data.get("stock") or _empty_bucket(),
                         }
                     # Migrate legacy single-bucket format into "fno"
@@ -98,11 +112,12 @@ def _load_paper_store() -> Dict[str, Any]:
                             "trades": data.get("trades", []),
                             "closed_trades": data.get("closed_trades", []),
                         },
+                        "options": _empty_bucket(),
                         "stock": _empty_bucket(),
                     }
         except Exception:
             pass
-    return {"fno": _empty_bucket(), "stock": _empty_bucket()}
+    return {"fno": _empty_bucket(), "options": _empty_bucket(), "stock": _empty_bucket()}
 
 
 def _save_paper_store(store: Dict[str, Any]) -> None:
@@ -353,7 +368,7 @@ def select_top5_news_stocks(mode: str = "fno", force_refresh: bool = True) -> Li
         hour=0, minute=0, second=0, microsecond=0
     )
 
-    if mode == "fno":
+    if mode in ("fno", "options"):
         catalysts = get_high_impact_news_catalysts(
             force_refresh=force_refresh,
             include_case_studies=False,
@@ -413,6 +428,157 @@ def select_top5_news_stocks(mode: str = "fno", force_refresh: bool = True) -> Li
     return selected
 
 
+def _compute_option_premium(
+    spot_price: float,
+    strike: float,
+    opt_type: str,
+    dte_days: Optional[int] = None,
+    iv_sigma: float = 0.32,
+) -> float:
+    """Computes theoretical NSE option premium using Black-Scholes from real spot price."""
+    if spot_price <= 0 or strike <= 0:
+        return 0.0
+    dte = max(1, int(dte_days if dte_days is not None else get_days_to_monthly_expiry()))
+    t_years = dte / 365.0
+    return round(max(0.05, _bs_option_price(spot_price, strike, t_years, iv_sigma, opt_type)), 2)
+
+
+def _select_optimal_option_contract(
+    symbol: str,
+    spot_price: float,
+    is_bearish: bool,
+    item: Optional[Dict[str, Any]] = None,
+    dte_days: Optional[int] = None,
+) -> Dict[str, Any]:
+    """
+    Evaluates 1-Strike ITM, ATM, 1-Strike OTM, and 2-Strike OTM using:
+    - Real IV %, HV30 %, IV Percentile (IVP %), and expected IV Crush %
+    - Exact Black-Scholes Greeks (Delta, Gamma, Theta/day, Vega)
+    - Days-to-Expiry (DTE) & catalyst-implied expected move %
+    Returns the risk-adjusted optimal strike for an Option Buyer (BUY CE / BUY PE).
+    """
+    opt_type = "PE" if is_bearish else "CE"
+    step = get_strike_step(spot_price)
+    atm = int(round(spot_price / step) * step) if step >= 1 else round(spot_price / step) * step
+    dte = max(1, int(dte_days if dte_days is not None else get_days_to_monthly_expiry()))
+
+    # Catalyst strength drives expected directional move %
+    clf = (item or {}).get("classification", {})
+    sev = clf.get("severity", "NORMAL")
+    direction = clf.get("direction", "MODERATE_BULLISH")
+    sent_score = abs(int((item or {}).get("sentiment_analysis", {}).get("score", 5) or 5))
+    is_explosive = (
+        sev in ("CRITICAL_SHOCK", "CRITICAL_RALLY")
+        or direction in ("EXPLOSIVE_BULLISH", "SEVERE_BEARISH")
+        or sent_score >= 8
+    )
+
+    base_move = 5.0 if is_explosive else 3.2
+    iv_info = get_iv_analytics(symbol, spot_price, chosen_be=0.0, avg_abs=base_move)
+    iv_pct = float(iv_info.get("iv_pct") or 32.0)
+    hv30_pct = float(iv_info.get("hv30_pct") or 25.0)
+    ivp_pct = int(iv_info.get("ivp_pct") or 50)
+    iv_status = iv_info.get("status", "MODERATE_IV")
+
+    pre_iv = max(0.16, iv_pct / 100.0)
+    hv30 = max(0.14, hv30_pct / 100.0)
+    # Expected IV crush post-event: steeper when IVP is high (EXPENSIVE_IV)
+    if ivp_pct >= 70 or iv_status == "EXPENSIVE_IV":
+        post_iv = max(hv30, pre_iv * 0.72)
+    elif ivp_pct <= 45 or iv_status == "CHEAP_IV":
+        post_iv = max(hv30, pre_iv * 0.92)
+    else:
+        post_iv = max(hv30, pre_iv * 0.82)
+    iv_crush_pct = round(max(0.0, (1.0 - post_iv / pre_iv) * 100.0), 1)
+
+    expected_move_pct = max(base_move, round(hv30_pct * (0.16 if is_explosive else 0.11), 1))
+    hold_days = min(2, max(1, dte - 1))
+    t_pre = dte / 365.0
+    t_post = max(0.5, dte - hold_days) / 365.0
+    target_spot = spot_price * (1.0 - expected_move_pct / 100.0) if is_bearish else spot_price * (1.0 + expected_move_pct / 100.0)
+
+    # Candidate strikes for CE (+step = OTM, -step = ITM) and PE (-step = OTM, +step = ITM)
+    sign = -1 if is_bearish else 1
+    candidates = [
+        ("1-ITM", atm - sign * step),
+        ("ATM", atm),
+        ("1-OTM", atm + sign * step),
+        ("2-OTM", atm + sign * 2 * step),
+    ]
+    if is_explosive or dte <= 15:
+        candidates.append(("3-OTM", atm + sign * 3 * step))
+
+    evaluated = []
+    for tier, raw_k in candidates:
+        k = int(raw_k) if step >= 1 else round(raw_k, 2)
+        if k <= 0:
+            continue
+        entry_prem = _compute_option_premium(spot_price, k, opt_type, dte_days=dte, iv_sigma=pre_iv)
+        if entry_prem <= 0:
+            continue
+        greeks = _bs_option_greeks(spot_price, k, t_pre, pre_iv, opt_type)
+        abs_delta = abs(greeks["delta"])
+        theta_pct_day = round((abs(greeks["theta_daily"]) / entry_prem) * 100.0, 2)
+        exit_prem = max(0.05, round(_bs_option_price(target_spot, k, t_post, post_iv, opt_type), 2))
+        expected_roi_pct = round(((exit_prem - entry_prem) / entry_prem) * 100.0, 1)
+
+        # High-return buyer scoring: prioritize net expected ROI% & Gamma convexity after IV crush/theta,
+        # while avoiding dead far-OTM strikes (|delta| < 0.20)
+        delta_penalty = 0.0 if abs_delta >= 0.20 else (0.20 - abs_delta) * 160.0
+        crush_penalty = (iv_crush_pct * 0.15) if tier in ("1-OTM", "2-OTM", "3-OTM") and ivp_pct >= 75 and expected_roi_pct < 35 else 0.0
+        high_roi_bonus = 15.0 if expected_roi_pct >= 45.0 else (8.0 if expected_roi_pct >= 30.0 else 0.0)
+        score = expected_roi_pct + high_roi_bonus - (theta_pct_day * 0.8) - delta_penalty - crush_penalty
+
+        evaluated.append({
+            "tier": tier,
+            "strike": k,
+            "opt_type": opt_type,
+            "entry_prem": entry_prem,
+            "greeks": greeks,
+            "theta_pct_day": theta_pct_day,
+            "expected_roi_pct": expected_roi_pct,
+            "score": round(score, 2),
+        })
+
+    best = max(evaluated, key=lambda x: x["score"]) if evaluated else {
+        "tier": "ATM",
+        "strike": atm,
+        "opt_type": opt_type,
+        "entry_prem": _compute_option_premium(spot_price, atm, opt_type, dte_days=dte, iv_sigma=pre_iv),
+        "greeks": _bs_option_greeks(spot_price, atm, t_pre, pre_iv, opt_type),
+        "theta_pct_day": 0.0,
+        "expected_roi_pct": 0.0,
+        "score": 0.0,
+    }
+
+    g = best["greeks"]
+    reason = (
+        f"Auto-picked {best['tier']} ({best['strike']} {opt_type}) | "
+        f"Δ {g['delta']}, Γ {g['gamma']}, Θ ₹{g['theta_daily']}/d ({best['theta_pct_day']}%/d) | "
+        f"IV {iv_pct}% (IVP {ivp_pct}%, Crush -{iv_crush_pct}%) | {dte} DTE | Est ROI +{best['expected_roi_pct']}%"
+    )
+    return {
+        "option_type": opt_type,
+        "strike": best["strike"],
+        "strike_tier": best["tier"],
+        "expiry_dte": dte,
+        "iv_sigma": round(pre_iv, 4),
+        "iv_pct": iv_pct,
+        "hv30_pct": hv30_pct,
+        "ivp_pct": ivp_pct,
+        "iv_status": iv_status,
+        "iv_crush_pct": iv_crush_pct,
+        "entry_prem": best["entry_prem"],
+        "delta": g["delta"],
+        "gamma": g["gamma"],
+        "theta_daily": g["theta_daily"],
+        "vega_1pct": g["vega_1pct"],
+        "theta_pct_day": best["theta_pct_day"],
+        "expected_roi_pct": best["expected_roi_pct"],
+        "strike_reason": reason,
+    }
+
+
 def _build_trade_from_catalyst(
     item: Dict[str, Any],
     price_info: Dict[str, float],
@@ -444,9 +610,53 @@ def _build_trade_from_catalyst(
         exec_label = "Queued for Next 09:15 AM Open"
 
     direction = item.get("classification", {}).get("direction", "MODERATE_BULLISH")
-    side = "SHORT" if "BEARISH" in direction else "LONG"
+    is_bearish = "BEARISH" in direction
+    side = "SHORT" if is_bearish else "LONG"
 
-    if mode == "fno":
+    extra_fields: Dict[str, Any] = {}
+    if mode == "options":
+        instrument = "OPTIONS"
+        side = "LONG"  # Option Buyer: always BUY CE (bullish) or BUY PE (bearish)
+        opt_sel = _select_optimal_option_contract(sym, exec_price, is_bearish, item=item)
+        opt_type = opt_sel["option_type"]
+        strike = opt_sel["strike"]
+        dte = opt_sel["expiry_dte"]
+        iv_sigma = opt_sel["iv_sigma"]
+        entry_premium = opt_sel["entry_prem"]
+        curr_premium = _compute_option_premium(current_price, strike, opt_type, dte_days=dte, iv_sigma=iv_sigma)
+
+        lot_size = get_fno_lot_size(sym, exec_price)
+        if lot_size <= 0:
+            lot_size = max(1, int(round(50000 / exec_price)))
+        lots = 1
+        quantity = lot_size * lots
+        notional_value = round(entry_premium * quantity, 2)
+        est_margin = notional_value  # Option buyer pays 100% of premium upfront
+        entry_note = f"Bought {strike} {opt_type} ({opt_sel['strike_tier']}) {exec_label}"
+        extra_fields = {
+            "option_type": opt_type,
+            "strike": strike,
+            "strike_tier": opt_sel["strike_tier"],
+            "expiry_dte": dte,
+            "iv_sigma": iv_sigma,
+            "iv_pct": opt_sel["iv_pct"],
+            "hv30_pct": opt_sel["hv30_pct"],
+            "ivp_pct": opt_sel["ivp_pct"],
+            "iv_status": opt_sel["iv_status"],
+            "iv_crush_pct": opt_sel["iv_crush_pct"],
+            "delta": opt_sel["delta"],
+            "gamma": opt_sel["gamma"],
+            "theta_daily": opt_sel["theta_daily"],
+            "theta_pct_day": opt_sel["theta_pct_day"],
+            "vega_1pct": opt_sel["vega_1pct"],
+            "expected_roi_pct": opt_sel["expected_roi_pct"],
+            "strike_reason": opt_sel["strike_reason"],
+            "spot_entry": round(exec_price, 2),
+            "spot_current": round(current_price, 2),
+        }
+        entry_price_val = entry_premium
+        current_price_val = curr_premium
+    elif mode == "fno":
         instrument = "FUTURES"
         lot_size = get_fno_lot_size(sym, exec_price)
         if lot_size <= 0:
@@ -456,6 +666,8 @@ def _build_trade_from_catalyst(
         notional_value = round(exec_price * quantity, 2)
         est_margin = round(notional_value * 0.20, 2)
         entry_note = f"{'Bought' if side == 'LONG' else 'Shorted'} Futures {exec_label}"
+        entry_price_val = round(exec_price, 2)
+        current_price_val = round(current_price, 2)
     else:
         instrument = "EQUITY"
         lot_size = 1
@@ -465,8 +677,10 @@ def _build_trade_from_catalyst(
         notional_value = round(exec_price * quantity, 2)
         est_margin = notional_value
         entry_note = f"{'Bought' if side == 'LONG' else 'Shorted'} Stock {exec_label}"
+        entry_price_val = round(exec_price, 2)
+        current_price_val = round(current_price, 2)
 
-    return {
+    trade_obj = {
         "id": f"paper_{mode}_{today_str}_{sym}_{int(time.time())}",
         "mode": mode,
         "trade_date": today_str,
@@ -478,9 +692,9 @@ def _build_trade_from_catalyst(
         "lots": lots,
         "lot_size": lot_size,
         "quantity": quantity,
-        "entry_price": round(exec_price, 2),
+        "entry_price": entry_price_val,
         "entry_note": entry_note,
-        "current_price": round(current_price, 2),
+        "current_price": current_price_val,
         "notional_value": notional_value,
         "est_margin": est_margin,
         "status": status,
@@ -504,6 +718,8 @@ def _build_trade_from_catalyst(
         "chart_closes": price_info.get("chart_closes", []),
         "created_at": get_ist_now().strftime("%d-%m-%Y %I:%M %p IST"),
     }
+    trade_obj.update(extra_fields)
+    return trade_obj
 
 
 def _enrich_live_pnl(trade: Dict[str, Any], live_price_map: Dict[str, Dict[str, float]]) -> Dict[str, Any]:
@@ -515,11 +731,24 @@ def _enrich_live_pnl(trade: Dict[str, Any], live_price_map: Dict[str, Dict[str, 
     margin = float(t.get("est_margin") or 0.0)
     status = t.get("status", "OPEN")
 
+    is_options = t.get("instrument") == "OPTIONS" or t.get("mode") == "options"
+
     if status == "PENDING_OPEN":
         pinfo = live_price_map.get(sym, {})
-        cmp = float(pinfo.get("current_price") or t.get("current_price") or entry)
         if pinfo.get("chart_closes"):
             t["chart_closes"] = pinfo["chart_closes"]
+        if is_options:
+            spot_cmp = float(pinfo.get("current_price") or t.get("spot_current") or t.get("spot_entry") or 0.0)
+            t["spot_current"] = round(spot_cmp, 2)
+            cmp = _compute_option_premium(
+                spot_cmp,
+                float(t.get("strike") or 0.0),
+                t.get("option_type", "CE"),
+                dte_days=t.get("expiry_dte"),
+                iv_sigma=float(t.get("iv_sigma") or 0.32),
+            ) or entry
+        else:
+            cmp = float(pinfo.get("current_price") or t.get("current_price") or entry)
         t["current_price"] = round(cmp, 2)
         t["notional_value"] = round(entry * qty, 2)
         t["pnl"] = 0.0
@@ -532,9 +761,29 @@ def _enrich_live_pnl(trade: Dict[str, Any], live_price_map: Dict[str, Dict[str, 
         pnl = float(t.get("realized_pnl") or 0.0)
     else:
         pinfo = live_price_map.get(sym, {})
-        cmp = float(pinfo.get("current_price") or t.get("current_price") or entry)
         if pinfo.get("chart_closes"):
             t["chart_closes"] = pinfo["chart_closes"]
+        if is_options:
+            spot_cmp = float(pinfo.get("current_price") or t.get("spot_current") or t.get("spot_entry") or 0.0)
+            t["spot_current"] = round(spot_cmp, 2)
+            live_dte = get_days_to_monthly_expiry()
+            iv_sig = float(t.get("iv_sigma") or 0.32)
+            strike_val = float(t.get("strike") or 0.0)
+            opt_t = t.get("option_type", "CE")
+            cmp = _compute_option_premium(
+                spot_cmp,
+                strike_val,
+                opt_t,
+                dte_days=live_dte,
+                iv_sigma=iv_sig,
+            ) or float(t.get("current_price") or entry)
+            live_g = _bs_option_greeks(spot_cmp, strike_val, max(1, live_dte) / 365.0, iv_sig, opt_t)
+            t["delta"] = live_g["delta"]
+            t["gamma"] = live_g["gamma"]
+            t["theta_daily"] = live_g["theta_daily"]
+            t["vega_1pct"] = live_g["vega_1pct"]
+        else:
+            cmp = float(pinfo.get("current_price") or t.get("current_price") or entry)
         pnl = (cmp - entry) * qty if side == "LONG" else (entry - cmp) * qty
 
     pnl = round(pnl, 2)
@@ -636,15 +885,43 @@ def get_paper_portfolio(mode: str = "fno", auto_create: bool = True) -> Dict[str
         for t in trades:
             if t.get("status") == "PENDING_OPEN":
                 pinfo = live_map.get(t["symbol"], {})
-                real_open = pinfo.get("open_price") or pinfo.get("current_price") or t.get("entry_price") or 0.0
+                real_open = pinfo.get("open_price") or pinfo.get("current_price") or t.get("spot_entry") or t.get("entry_price") or 0.0
                 real_live = pinfo.get("current_price") or real_open
-                exec_price = real_open if (market.get("is_opening_window") and real_open > 0) else real_live
-                if exec_price > 0:
-                    t["entry_price"] = round(float(exec_price), 2)
-                    t["current_price"] = round(float(real_live), 2)
+                exec_spot = real_open if (market.get("is_opening_window") and real_open > 0) else real_live
+                if exec_spot > 0:
+                    if mode == "options":
+                        is_bear = (t.get("option_type", "CE") == "PE")
+                        opt_sel = _select_optimal_option_contract(t["symbol"], exec_spot, is_bear)
+                        opt_type = opt_sel["option_type"]
+                        strike = opt_sel["strike"]
+                        dte = opt_sel["expiry_dte"]
+                        iv_sigma = opt_sel["iv_sigma"]
+                        entry_prem = opt_sel["entry_prem"]
+                        curr_prem = _compute_option_premium(real_live, strike, opt_type, dte_days=dte, iv_sigma=iv_sigma)
+                        t["strike"] = strike
+                        t["strike_tier"] = opt_sel["strike_tier"]
+                        t["expiry_dte"] = dte
+                        t["iv_sigma"] = iv_sigma
+                        t["iv_pct"] = opt_sel["iv_pct"]
+                        t["ivp_pct"] = opt_sel["ivp_pct"]
+                        t["iv_crush_pct"] = opt_sel["iv_crush_pct"]
+                        t["delta"] = opt_sel["delta"]
+                        t["gamma"] = opt_sel["gamma"]
+                        t["theta_daily"] = opt_sel["theta_daily"]
+                        t["theta_pct_day"] = opt_sel["theta_pct_day"]
+                        t["expected_roi_pct"] = opt_sel["expected_roi_pct"]
+                        t["strike_reason"] = opt_sel["strike_reason"]
+                        t["spot_entry"] = round(float(exec_spot), 2)
+                        t["spot_current"] = round(float(real_live), 2)
+                        t["entry_price"] = entry_prem
+                        t["current_price"] = curr_prem
+                        t["entry_note"] = f"Bought {strike} {opt_type} ({opt_sel['strike_tier']}) {'at 09:15 AM Open' if market.get('is_opening_window') else 'at Live Market Price'}"
+                    else:
+                        t["entry_price"] = round(float(exec_spot), 2)
+                        t["current_price"] = round(float(real_live), 2)
+                        t["entry_note"] = "Executed at 09:15 AM Open" if market.get("is_opening_window") else "Executed at Live Market Price"
                     t["trade_date"] = today_str
                     t["status"] = "OPEN"
-                    t["entry_note"] = "Executed at 09:15 AM Open" if market.get("is_opening_window") else "Executed at Live Market Price"
                     t["notional_value"] = round(t["entry_price"] * int(t.get("quantity") or 0), 2)
                     t["est_margin"] = round(t["notional_value"] * (0.20 if mode == "fno" else 1.0), 2)
                     activated = True
@@ -703,12 +980,12 @@ def update_paper_trade_qty(
 
     for t in bucket.get("trades", []):
         if t.get("id") == trade_id and t.get("status") in ("OPEN", "PENDING_OPEN"):
-            if mode == "fno":
+            if mode in ("fno", "options"):
                 new_lots = max(1, min(50, int(lots if lots is not None else t.get("lots", 1))))
                 t["lots"] = new_lots
                 t["quantity"] = int(t.get("lot_size", 1)) * new_lots
                 t["notional_value"] = round(float(t.get("entry_price", 0.0)) * t["quantity"], 2)
-                t["est_margin"] = round(t["notional_value"] * 0.20, 2)
+                t["est_margin"] = round(t["notional_value"] * (0.20 if mode == "fno" else 1.0), 2)
             else:
                 new_qty = max(1, min(100000, int(quantity if quantity is not None else t.get("quantity", 1))))
                 t["quantity"] = new_qty
@@ -734,7 +1011,18 @@ def close_paper_trade(trade_id: str, mode: str = "fno") -> Dict[str, Any]:
                 bucket["trades"].pop(idx)
                 break
             pinfo = get_open_and_live_price(t["symbol"])
-            exit_price = pinfo.get("current_price") or float(t.get("current_price") or t.get("entry_price") or 0.0)
+            if mode == "options" or t.get("instrument") == "OPTIONS":
+                spot_exit = pinfo.get("current_price") or float(t.get("spot_current") or t.get("spot_entry") or 0.0)
+                t["spot_current"] = round(spot_exit, 2)
+                exit_price = _compute_option_premium(
+                    spot_exit,
+                    float(t.get("strike") or 0.0),
+                    t.get("option_type", "CE"),
+                    dte_days=get_days_to_monthly_expiry(),
+                    iv_sigma=float(t.get("iv_sigma") or 0.32),
+                ) or float(t.get("current_price") or t.get("entry_price") or 0.0)
+            else:
+                exit_price = pinfo.get("current_price") or float(t.get("current_price") or t.get("entry_price") or 0.0)
             entry = float(t.get("entry_price") or 0.0)
             qty = int(t.get("quantity") or 0)
             side = t.get("side", "LONG")
@@ -773,7 +1061,7 @@ def prepare_premarket_paper_trades_for_today() -> None:
         return
     today_str = now_ist.strftime("%Y-%m-%d")
     store = _load_paper_store()
-    for m in ("fno", "stock"):
+    for m in ("fno", "options", "stock"):
         bucket = store.get(m) or _empty_bucket()
         if bucket.get("trade_date") != today_str:
             try:
@@ -795,7 +1083,7 @@ def ensure_opening_paper_trades_for_today() -> None:
         return
     today_str = now_ist.strftime("%Y-%m-%d")
     store = _load_paper_store()
-    for m in ("fno", "stock"):
+    for m in ("fno", "options", "stock"):
         bucket = store.get(m) or _empty_bucket()
         has_pending_today = (
             bucket.get("trade_date") == today_str
@@ -838,7 +1126,7 @@ def scan_intraday_breaking_paper_trades(max_extra_per_day: int = 2) -> None:
     today_open_dt = now_ist.replace(hour=9, minute=15, second=0, microsecond=0)
     store = _load_paper_store()
 
-    for m in ("fno", "stock"):
+    for m in ("fno", "options", "stock"):
         bucket = store.get(m) or _empty_bucket()
         if bucket.get("trade_date") != today_str:
             continue
@@ -850,7 +1138,7 @@ def scan_intraday_breaking_paper_trades(max_extra_per_day: int = 2) -> None:
             continue
 
         existing_syms = {t.get("symbol") for t in existing_trades}
-        if m == "fno":
+        if m in ("fno", "options"):
             raw_pool = get_high_impact_news_catalysts(force_refresh=True, include_case_studies=False)
             pool = [
                 c for c in raw_pool

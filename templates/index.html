@@ -129,7 +129,7 @@
         // ====================================================================
         // 1. NAVBAR COMPONENT
         // ====================================================================
-        function Navbar({ activeFilter, onSelectFnoPaper, onSelectStockPaper }) {
+        function Navbar({ activeFilter, onSelectFnoPaper, onSelectOptionsPaper, onSelectStockPaper }) {
             const [showAdminModal, setShowAdminModal] = useState(false);
             const [adminKey, setAdminKey] = useState('');
             const [adminError, setAdminError] = useState('');
@@ -196,6 +196,15 @@
                                     <i className="fa-solid fa-bolt text-xs"></i>
                                     <span className="hidden sm:inline">F&amp;O Paper Trading</span>
                                     <span className="sm:hidden">F&amp;O Paper</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={onSelectOptionsPaper}
+                                    className={`inline-flex items-center space-x-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-bold border transition duration-200 whitespace-nowrap ${activeFilter === 'OPTIONS_PAPER_TRADING' ? 'bg-gradient-to-r from-purple-600 to-fuchsia-500 text-white border-purple-400 shadow-lg shadow-purple-500/25' : 'bg-purple-500/10 hover:bg-purple-500/20 text-purple-300 hover:text-white border-purple-500/30'}`}
+                                    title="Top 5 F&O Option Buyer Paper Trading (BUY CE / BUY PE)">
+                                    <i className="fa-solid fa-layer-group text-xs"></i>
+                                    <span className="hidden sm:inline">Options Buyer</span>
+                                    <span className="sm:hidden">Options</span>
                                 </button>
                                 <button
                                     type="button"
@@ -2207,6 +2216,8 @@
         function PaperTradingView({ mode = 'fno', data, loading, onRefresh, onAutoPick, onUpdateQty, onCloseTrade, onReset }) {
             const [expandedId, setExpandedId] = useState(null);
             const isFnoMode = mode === 'fno';
+            const isOptionsMode = mode === 'options';
+            const isLotMode = isFnoMode || isOptionsMode;
             const summary = (data && data.summary) || {};
             const trades = (data && data.trades) || [];
             const closedTrades = (data && data.closed_trades) || [];
@@ -2224,7 +2235,7 @@
                             <div>
                                 <div className="flex items-center space-x-2 flex-wrap gap-y-1">
                                     <h2 className="text-base font-bold text-white">
-                                        {isFnoMode ? 'F&O Positions' : 'Stock Positions'} ({trades.length})
+                                        {isOptionsMode ? 'Options Buyer Positions' : isFnoMode ? 'F&O Positions' : 'Stock Positions'} ({trades.length})
                                     </h2>
                                     <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${data?.market_status?.is_open ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30' : 'bg-amber-500/10 text-amber-300 border-amber-500/30'}`}>
                                         {data?.market_status?.is_open ? '● LIVE MARKET' : '⏸ MARKET CLOSED'}
@@ -2234,7 +2245,9 @@
                                     </span>
                                 </div>
                                 <div className="text-[11px] text-gray-400 mt-0.5">
-                                    {data?.market_status?.label || (isFnoMode
+                                    {data?.market_status?.label || (isOptionsMode
+                                        ? 'Top 5 NSE F&O Option Buyer (BUY CE / BUY PE) executed at real market open/live spot'
+                                        : isFnoMode
                                         ? 'Top 5 NSE F&O Futures executed at real market open/live price'
                                         : 'Top 5 Stocks executed at real market open/live price')}
                                 </div>
@@ -2252,7 +2265,7 @@
                                     <div>Realized: <span className={realizedPnl >= 0 ? 'text-emerald-400 font-semibold' : 'text-rose-400 font-semibold'}>{realizedPnl >= 0 ? '+' : ''}₹{realizedPnl.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</span></div>
                                 </div>
                                 <div className="hidden md:block text-xs space-y-0.5 text-gray-400 tabular-nums">
-                                    <div>{isFnoMode ? 'Margin' : 'Invested'}: <span className="text-gray-200 font-semibold">₹{marginUsed.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</span></div>
+                                    <div>{isOptionsMode ? 'Premium' : isFnoMode ? 'Margin' : 'Invested'}: <span className="text-gray-200 font-semibold">₹{marginUsed.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</span></div>
                                     <div>ROI: <span className={marginRoi >= 0 ? 'text-emerald-400 font-semibold' : 'text-rose-400 font-semibold'}>{marginRoi >= 0 ? '+' : ''}{marginRoi}%</span></div>
                                 </div>
                             </div>
@@ -2324,17 +2337,32 @@
                                                 <React.Fragment key={t.id}>
                                                     <tr className={`hover:bg-gray-800/40 transition ${isClosed ? 'opacity-60' : ''}`}>
                                                         <td className="py-3.5 px-4 whitespace-nowrap">
-                                                            <span className={`inline-block text-[10px] font-semibold px-2 py-0.5 rounded ${isFnoMode ? 'bg-amber-500/10 text-amber-300' : 'bg-blue-500/10 text-blue-300'}`}>
-                                                                {isFnoMode ? 'NRML' : 'CNC'}
+                                                            <span className={`inline-block text-[10px] font-semibold px-2 py-0.5 rounded ${isOptionsMode ? 'bg-purple-500/15 text-purple-300' : isFnoMode ? 'bg-amber-500/10 text-amber-300' : 'bg-blue-500/10 text-blue-300'}`}>
+                                                                {isLotMode ? 'NRML' : 'CNC'}
                                                             </span>
-                                                            <span className={`ml-1.5 text-[10px] font-bold ${isLong ? 'text-emerald-400' : 'text-rose-400'}`}>
-                                                                {isLong ? 'BUY' : 'SELL'}
-                                                            </span>
+                                                            {isOptionsMode ? (
+                                                                <span className={`ml-1.5 text-[10px] font-bold ${t.option_type === 'PE' ? 'text-rose-400' : 'text-emerald-400'}`}>
+                                                                    BUY {t.option_type || 'CE'}
+                                                                </span>
+                                                            ) : (
+                                                                <span className={`ml-1.5 text-[10px] font-bold ${isLong ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                                                    {isLong ? 'BUY' : 'SELL'}
+                                                                </span>
+                                                            )}
                                                         </td>
                                                         <td className="py-3.5 px-4 max-w-xs sm:max-w-md">
-                                                            <div className="flex items-center space-x-2">
-                                                                <span className="font-bold text-white">{t.symbol}</span>
-                                                                <span className="text-[10px] text-gray-500">{isFnoMode ? 'FUT' : (t.is_fno ? 'NSE F&O' : 'NSE EQ')}</span>
+                                                            <div className="flex items-center space-x-2 flex-wrap gap-y-0.5">
+                                                                <span className="font-bold text-white">
+                                                                    {isOptionsMode ? `${t.symbol} ${t.strike || ''} ${t.option_type || ''}`.trim() : t.symbol}
+                                                                </span>
+                                                                {isOptionsMode && t.strike_tier && (
+                                                                    <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded border ${t.strike_tier.includes('ITM') ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' : t.strike_tier === 'ATM' ? 'bg-blue-500/15 text-blue-300 border-blue-500/30' : 'bg-amber-500/15 text-amber-300 border-amber-500/30'}`}>
+                                                                        {t.strike_tier}
+                                                                    </span>
+                                                                )}
+                                                                <span className="text-[10px] text-gray-500">
+                                                                    {isOptionsMode ? (t.spot_current ? `Spot ₹${Number(t.spot_current).toLocaleString('en-IN')}` : 'OPT') : isFnoMode ? 'FUT' : (t.is_fno ? 'NSE F&O' : 'NSE EQ')}
+                                                                </span>
                                                                 {t.is_intraday_add && (
                                                                     <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-purple-500/15 text-purple-300 border border-purple-500/30">
                                                                         INTRADAY
@@ -2353,32 +2381,37 @@
                                                             <div className="text-[11px] text-gray-400 truncate mt-0.5" title={t.news_headline}>
                                                                 {t.news_headline}
                                                             </div>
+                                                            {isOptionsMode && t.delta !== undefined && (
+                                                                <div className="text-[10px] text-gray-500 font-mono mt-0.5 truncate" title={t.strike_reason || ''}>
+                                                                    Δ {t.delta} · Γ {t.gamma} · Θ ₹{t.theta_daily}/d · IV {t.iv_pct}% (IVP {t.ivp_pct}%, Crush -{t.iv_crush_pct}%) · {t.expiry_dte} DTE
+                                                                </div>
+                                                            )}
                                                         </td>
                                                         <td className="py-3.5 px-4 text-right whitespace-nowrap tabular-nums">
                                                             <div className="inline-flex items-center space-x-1">
-                                                                {!isClosed && !isFnoMode && (
+                                                                {!isClosed && !isLotMode && (
                                                                     <button type="button" onClick={() => onUpdateQty(t.id, { quantity: Math.max(1, (t.quantity || 1) - 10) })} className="px-1 py-0.5 rounded bg-gray-800 hover:bg-gray-700 text-gray-400 text-[10px]">-10</button>
                                                                 )}
                                                                 {!isClosed && (
                                                                     <button
                                                                         type="button"
-                                                                        onClick={() => isFnoMode
+                                                                        onClick={() => isLotMode
                                                                             ? onUpdateQty(t.id, { lots: Math.max(1, (t.lots || 1) - 1) })
                                                                             : onUpdateQty(t.id, { quantity: Math.max(1, (t.quantity || 1) - 1) })}
                                                                         className="w-5 h-5 rounded bg-gray-800 hover:bg-gray-700 text-gray-300 text-[11px]">-</button>
                                                                 )}
                                                                 <span className="font-semibold text-white px-1">
-                                                                    {t.quantity}{isFnoMode ? ` (${t.lots || 1}L)` : ''}
+                                                                    {t.quantity}{isLotMode ? ` (${t.lots || 1}L)` : ''}
                                                                 </span>
                                                                 {!isClosed && (
                                                                     <button
                                                                         type="button"
-                                                                        onClick={() => isFnoMode
+                                                                        onClick={() => isLotMode
                                                                             ? onUpdateQty(t.id, { lots: (t.lots || 1) + 1 })
                                                                             : onUpdateQty(t.id, { quantity: (t.quantity || 1) + 1 })}
                                                                         className="w-5 h-5 rounded bg-gray-800 hover:bg-gray-700 text-gray-300 text-[11px]">+</button>
                                                                 )}
-                                                                {!isClosed && !isFnoMode && (
+                                                                {!isClosed && !isLotMode && (
                                                                     <button type="button" onClick={() => onUpdateQty(t.id, { quantity: (t.quantity || 1) + 10 })} className="px-1 py-0.5 rounded bg-gray-800 hover:bg-gray-700 text-gray-400 text-[10px]">+10</button>
                                                                 )}
                                                             </div>
@@ -3369,11 +3402,13 @@
             const [quarterWindow, setQuarterWindow] = useState(4);
             const [minAvgFilter, setMinAvgFilter] = useState(0);
             const [fnoPaperPortfolio, setFnoPaperPortfolio] = useState(null);
+            const [optionsPaperPortfolio, setOptionsPaperPortfolio] = useState(null);
             const [stockPaperPortfolio, setStockPaperPortfolio] = useState(null);
             const [loadingPaper, setLoadingPaper] = useState(false);
 
             const setPortfolioByMode = (mode, json) => {
                 if (mode === 'stock') setStockPaperPortfolio(json);
+                else if (mode === 'options') setOptionsPaperPortfolio(json);
                 else setFnoPaperPortfolio(json);
             };
 
@@ -3446,8 +3481,8 @@
             };
 
             useEffect(() => {
-                if (activeFilter !== 'FNO_PAPER_TRADING' && activeFilter !== 'STOCK_PAPER_TRADING') return;
-                const mode = activeFilter === 'STOCK_PAPER_TRADING' ? 'stock' : 'fno';
+                if (activeFilter !== 'FNO_PAPER_TRADING' && activeFilter !== 'OPTIONS_PAPER_TRADING' && activeFilter !== 'STOCK_PAPER_TRADING') return;
+                const mode = activeFilter === 'STOCK_PAPER_TRADING' ? 'stock' : (activeFilter === 'OPTIONS_PAPER_TRADING' ? 'options' : 'fno');
                 const timer = setInterval(() => {
                     fetchPaperPortfolio(mode);
                 }, 30000);
@@ -3775,6 +3810,7 @@
                     <Navbar
                         activeFilter={activeFilter}
                         onSelectFnoPaper={() => { setActiveFilter('FNO_PAPER_TRADING'); fetchPaperPortfolio('fno'); }}
+                        onSelectOptionsPaper={() => { setActiveFilter('OPTIONS_PAPER_TRADING'); fetchPaperPortfolio('options'); }}
                         onSelectStockPaper={() => { setActiveFilter('STOCK_PAPER_TRADING'); fetchPaperPortfolio('stock'); }}
                     />
                     <StatsBanner
@@ -4104,7 +4140,7 @@
                                     </button>
                                 </div>
                             </div>
-                        ) : (activeFilter === 'FNO_PAPER_TRADING' || activeFilter === 'STOCK_PAPER_TRADING') ? (
+                        ) : (activeFilter === 'FNO_PAPER_TRADING' || activeFilter === 'OPTIONS_PAPER_TRADING' || activeFilter === 'STOCK_PAPER_TRADING') ? (
                             null
                         ) : activeFilter === 'CATALYSTS' ? (
                             <div className="bg-gradient-to-r from-rose-500/15 via-pink-500/10 to-transparent border border-rose-500/40 rounded-2xl p-4 shadow-lg flex flex-col md:flex-row items-start md:items-center justify-between gap-3">
@@ -4330,6 +4366,17 @@
                                 onUpdateQty={(id, opts) => handleUpdatePaperQty('fno', id, opts)}
                                 onCloseTrade={(id) => handleClosePaperTrade('fno', id)}
                                 onReset={() => handleResetPaper('fno')}
+                            />
+                        ) : activeFilter === 'OPTIONS_PAPER_TRADING' ? (
+                            <PaperTradingView
+                                mode="options"
+                                data={optionsPaperPortfolio}
+                                loading={loadingPaper}
+                                onRefresh={() => fetchPaperPortfolio('options')}
+                                onAutoPick={() => handleAutoPickPaper('options')}
+                                onUpdateQty={(id, opts) => handleUpdatePaperQty('options', id, opts)}
+                                onCloseTrade={(id) => handleClosePaperTrade('options', id)}
+                                onReset={() => handleResetPaper('options')}
                             />
                         ) : activeFilter === 'STOCK_PAPER_TRADING' ? (
                             <PaperTradingView
