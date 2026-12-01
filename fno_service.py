@@ -102,13 +102,15 @@ NSE_LOT_SIZES: Dict[str, int] = {
 }
 
 def get_fno_lot_size(symbol: str, price: float = 0.0) -> int:
-    """Returns official NSE lot size or estimates based on NSE standard contract value (~₹6 Lakhs)."""
+    """Returns official NSE lot size for F&O stocks, or 0 for non-F&O stocks."""
     sym = (symbol or "").upper().replace(".NS", "").replace("&", "%26")
     if sym in NSE_LOT_SIZES:
         return NSE_LOT_SIZES[sym]
     raw_sym = (symbol or "").upper().replace(".NS", "")
     if raw_sym in NSE_LOT_SIZES:
         return NSE_LOT_SIZES[raw_sym]
+    if raw_sym not in NSE_FNO_SYMBOLS:
+        return 0
     if price > 0:
         approx = int(round((600000 / price) / 25) * 25)
         return max(approx, 25)

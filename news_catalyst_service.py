@@ -462,9 +462,10 @@ def analyze_catalyst_deep(
     }
 
     # 3. How It Can Affect Price (Price Impact Analysis)
+    is_fno = (symbol or "").strip().upper() in NSE_FNO_SYMBOLS
     step = get_strike_step(cmp) if cmp > 0 else 50
     atm = int(round(cmp / step) * step) if (cmp > 0 and step >= 1) else round(cmp / step) * step
-    lot_sz = get_fno_lot_size(symbol, cmp) if cmp > 0 else 0
+    lot_sz = get_fno_lot_size(symbol, cmp) if (is_fno and cmp > 0) else 0
 
     if direction == "SEVERE_BEARISH":
         move_pct = "-15% to -22% Downside Collapse"
@@ -595,6 +596,17 @@ def analyze_catalyst_deep(
             "recommended_action": "NO DERIVATIVES PLAY",
             "strikes_display": "Routine Disclosure",
             "execution_warning": "No extraordinary price volatility expected."
+        }
+
+    if not is_fno:
+        derivatives_impact = "Not applicable — Cash/Equity segment only (not an NSE F&O stock)."
+        option_setup = {
+            "recommended_action": "NON-F&O STOCK (NO OPTIONS)",
+            "strikes_display": "Cash / Equity Only (Non-F&O)",
+            "lot_size": 0,
+            "est_premium": 0.0,
+            "est_capital_required": 0,
+            "execution_warning": "This stock is not in the NSE F&O segment; no options or lot size apply."
         }
 
     price_impact = {
@@ -845,7 +857,7 @@ def fetch_financial_news_rss() -> List[Dict[str, Any]]:
                             matched_sym = sym
                             break
 
-                if matched_sym:
+                if matched_sym and matched_sym in NSE_FNO_SYMBOLS:
                     seen_titles.add(title)
                     news_items.append({
                         "source": f"{sname} (Breaking)",
@@ -886,11 +898,11 @@ def get_high_impact_news_catalysts(force_refresh: bool = False, include_case_stu
     live_catalysts: List[Dict[str, Any]] = []
     seen_symbols = set()
 
-    # 1. Scan NSE Corporate Announcements
+    # 1. Scan NSE Corporate Announcements (strictly F&O stocks only)
     raw_nse = fetch_exchange_announcements_raw()
     for item in raw_nse:
         sym = (item.get("symbol") or "").strip().upper()
-        if not sym:
+        if not sym or sym not in NSE_FNO_SYMBOLS:
             continue
         comp = item.get("sm_name") or sym
         desc = (item.get("desc") or "") + " " + (item.get("attchmntText") or "")
@@ -926,10 +938,12 @@ def get_high_impact_news_catalysts(force_refresh: bool = False, include_case_stu
             )
             live_catalysts.append(card)
 
-    # 2. Scan Breaking Financial Media RSS
+    # 2. Scan Breaking Financial Media RSS (strictly F&O stocks only)
     rss_items = fetch_financial_news_rss()
     for it in rss_items:
-        sym = it["symbol"]
+        sym = (it.get("symbol") or "").strip().upper()
+        if not sym or sym not in NSE_FNO_SYMBOLS:
+            continue
         title = it["title"]
         desc = it["desc"]
 
@@ -995,8 +1009,11 @@ def broadcast_morning_high_impact_news(force: bool = False) -> Dict[str, Any]:
             pass
 
     catalysts = get_high_impact_news_catalysts(force_refresh=True)
-    # Filter for actionable un-digested news (market has not opened yet to absorb them)
-    actionable_pre_market = [c for c in catalysts if (not c.get("is_digested") and not c.get("is_case_study"))]
+    # Filter for actionable un-digested F&O news (market has not opened yet to absorb them)
+    actionable_pre_market = [
+        c for c in catalysts
+        if c.get("is_fno") and (not c.get("is_digested") and not c.get("is_case_study"))
+    ]
 
     if not actionable_pre_market:
         return {
@@ -1035,7 +1052,8 @@ def broadcast_morning_high_impact_news(force: bool = False) -> Dict[str, Any]:
         lines.append(f"   ├ 🧠 *Sentiment*: *{sentiment.get('rating', 'Active')}* | Driver: _{sentiment.get('driver', 'Corporate Action')}_")
         lines.append(f"   ├ 🎯 *Price Impact*: *{impact.get('expected_move_pct', 'High Volatility')}* ➔ Target: *{impact.get('target_range', 'S1/R1')}*")
         lines.append(f"   ├ 📊 *Current Levels*: CMP *₹{cmp:,.1f}* | S1 ₹{s1:,.1f} | R1 ₹{r1:,.1f} (Del {del_pct}%)")
-        lines.append(f"   ├ ⚡ *Options Setup*: *{strikes}* (Lot: {lot_sz})")
+        if item.get("is_fno") and lot_sz > 0:
+            lines.append(f"   ├ ⚡ *Options Setup*: *{strikes}* (Lot: {lot_sz})")
         lines.append(f"   └ 🛡️ *Timing & Caution*: _{setup.get('execution_warning', '')[:100]}..._\n")
 
     lines.append("━━━━━━━━━━━━━━━━━━━━━━━━━")
@@ -1104,7 +1122,8 @@ def broadcast_realtime_high_impact_news(force: bool = False) -> Dict[str, Any]:
 
     fresh_items = [
         c for c in catalysts
-        if not c.get("is_case_study")
+        if c.get("is_fno")
+        and not c.get("is_case_study")
         and not c.get("is_digested")
         and c.get("id")
         and c["id"] not in sent_ids
@@ -1145,7 +1164,11 @@ def broadcast_realtime_high_impact_news(force: bool = False) -> Dict[str, Any]:
             f"🧠 *Sentiment*: *{sentiment.get('rating', 'Active')}* | Trigger: _{clf.get('trigger_keyword', 'NEWS')}_",
             f"🎯 *Price Impact*: *{impact.get('expected_move_pct', 'High Volatility')}* ➔ {impact.get('target_range', 'S1/R1')}",
             f"📊 *Levels*: CMP *₹{cmp:,.1f}* | S1 ₹{s1:,.1f} | R1 ₹{r1:,.1f} (Del {del_pct}%)",
-            f"⚡ *Options Setup*: *{strikes}* (Lot: {lot_sz})",
+            *(
+                [f"⚡ *Options Setup*: *{strikes}* (Lot: {lot_sz})"]
+                if (item.get("is_fno") and lot_sz > 0)
+                else []
+            ),
             f"💡 *Summary*: _{summary.get('key_event', '')[:140]}_",
         ]
         if url:
