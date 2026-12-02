@@ -273,7 +273,8 @@ def _scan_all_equity_news_candidates() -> List[Dict[str, Any]]:
 
 def _score_stock_with_chart(item: Dict[str, Any], tech: Optional[Dict[str, Any]], yesterday_start: datetime) -> Dict[str, Any]:
     """
-    Combines News Catalyst + Chart/Technicals + Delivery + Pivot criteria into a 0-100 Conviction Score.
+    Combines News Catalyst (35 pts) + Technical Confluence (65 pts: 20/50/200 EMA,
+    Supertrend, Volume Spike/Delivery, RSI, Pivot) into a 0-100 Conviction Score.
     """
     news_dt = parse_news_datetime(item.get("announced_at", ""))
     is_recent = 1 if news_dt >= yesterday_start else 0
@@ -283,15 +284,20 @@ def _score_stock_with_chart(item: Dict[str, Any], tech: Optional[Dict[str, Any]]
     raw_sent = abs(int(item.get("sentiment_analysis", {}).get("score", 0) or 0))
     sev = item.get("classification", {}).get("severity", "NORMAL")
 
-    # 1. News Score (max 45 pts)
-    news_pts = min(45, (raw_sent * 4) + (10 if sev in ("CRITICAL_SHOCK", "CRITICAL_RALLY") else 4))
+    # 1. News Score (max 35 pts)
+    news_pts = min(35, (raw_sent * 3) + (8 if sev in ("CRITICAL_SHOCK", "CRITICAL_RALLY") else 3))
     criteria_tags: List[str] = [f"News {'Bearish' if is_bearish else 'Bullish'} ({raw_sent}/10)"]
 
-    # 2. Chart / Technicals Score (max 55 pts)
+    # 2. Chart / Technicals Score (max 65 pts)
     rsi = float(tech.get("rsi", 50.0)) if tech else 50.0
     del_pct = float(tech.get("delivery_pct", 50.0)) if tech else 50.0
     range_pct = float(tech.get("range_pct", 50.0)) if tech else 50.0
     cmp = float(tech.get("current_price", 0.0)) if tech else 0.0
+    ema20 = float(tech.get("ema20", 0.0)) if tech else 0.0
+    ema50 = float(tech.get("ema50", 0.0)) if tech else 0.0
+    ema200 = float(tech.get("ema200", 0.0)) if tech else 0.0
+    st_sig = (tech.get("supertrend_signal") or "NEUTRAL") if tech else "NEUTRAL"
+    vol_ratio = float(tech.get("vol_ratio", 1.0)) if tech else 1.0
     pivots = (tech.get("pivots") or {}) if tech else {}
     pivot_val = float(pivots.get("pivot", 0.0) or 0.0)
     s1 = float(pivots.get("s1", 0.0) or 0.0)
@@ -300,52 +306,94 @@ def _score_stock_with_chart(item: Dict[str, Any], tech: Optional[Dict[str, Any]]
     chart_pts = 15  # baseline if tech unavailable
     if tech:
         chart_pts = 0
-        # RSI alignment
+        # A. 20 / 50 / 200 EMA Trend Alignment (max 20 pts, -8 counter-trend penalty)
+        if cmp > 0 and ema20 > 0 and ema50 > 0:
+            if not is_bearish:
+                if cmp > ema20:
+                    chart_pts += 8
+                if ema20 > ema50 or cmp > ema50:
+                    chart_pts += 7
+                if ema200 > 0 and cmp > ema200:
+                    chart_pts += 5
+                if cmp > ema20 and cmp > ema50 and (ema200 == 0 or cmp > ema200):
+                    criteria_tags.append("EMA 20/50/200 Bullish")
+                elif cmp < ema50 and (ema200 > 0 and cmp < ema200):
+                    chart_pts -= 8
+                    criteria_tags.append("Below 50/200 EMA ⚠️")
+            else:
+                if cmp < ema20:
+                    chart_pts += 8
+                if ema20 < ema50 or cmp < ema50:
+                    chart_pts += 7
+                if ema200 > 0 and cmp < ema200:
+                    chart_pts += 5
+                if cmp < ema20 and cmp < ema50 and (ema200 == 0 or cmp < ema200):
+                    criteria_tags.append("EMA 20/50/200 Bearish")
+                elif cmp > ema50 and (ema200 > 0 and cmp > ema200):
+                    chart_pts -= 8
+                    criteria_tags.append("Above 50/200 EMA ⚠️")
+
+        # B. Supertrend (10, 3) Confirmation (max 15 pts)
+        if (not is_bearish and st_sig == "BUY") or (is_bearish and st_sig == "SELL"):
+            chart_pts += 15
+            criteria_tags.append(f"Supertrend {st_sig}")
+
+        # C. Volume Spike & Institutional Delivery % (max 15 pts)
+        vol_pts = 0
+        if vol_ratio >= 2.0:
+            vol_pts = 15
+            criteria_tags.append(f"Vol {vol_ratio}x Surge")
+        elif vol_ratio >= 1.4:
+            vol_pts = 10
+            criteria_tags.append(f"Vol {vol_ratio}x")
+        elif vol_ratio >= 1.1:
+            vol_pts = 5
+        if del_pct >= 60:
+            vol_pts = min(15, vol_pts + 5)
+            criteria_tags.append(f"Delivery {del_pct}% (Whale)")
+        elif del_pct >= 52 and vol_pts < 10:
+            vol_pts = min(15, vol_pts + 3)
+        chart_pts += vol_pts
+
+        # D. RSI & Pivot Structure (max 15 pts)
         if not is_bearish:
             if 45 <= rsi <= 68:
-                chart_pts += 20
-                criteria_tags.append(f"RSI {rsi} (Momentum Zone)")
-            elif rsi < 45:
-                chart_pts += 16
-                criteria_tags.append(f"RSI {rsi} (Oversold Rebound)")
-            else:
                 chart_pts += 8
+                criteria_tags.append(f"RSI {rsi} (Momentum)")
+            elif rsi < 45:
+                chart_pts += 6
+                criteria_tags.append(f"RSI {rsi} (Rebound)")
+            else:
+                chart_pts += 3
                 criteria_tags.append(f"RSI {rsi} (Overbought)")
         else:
             if rsi <= 55:
-                chart_pts += 20
-                criteria_tags.append(f"RSI {rsi} (Weakness Confirmed)")
+                chart_pts += 8
+                criteria_tags.append(f"RSI {rsi} (Weakness)")
             else:
-                chart_pts += 10
-                criteria_tags.append(f"RSI {rsi}")
+                chart_pts += 4
 
-        # Institutional Delivery %
-        if del_pct >= 60:
-            chart_pts += 20
-            criteria_tags.append(f"Delivery {del_pct}% (Whale)")
-        elif del_pct >= 52:
-            chart_pts += 12
-            criteria_tags.append(f"Delivery {del_pct}%")
-        else:
-            chart_pts += 5
-
-        # Pivot & 52W Chart Structure
         if pivot_val > 0 and cmp > 0:
             if (not is_bearish and cmp >= pivot_val) or (is_bearish and cmp <= pivot_val):
-                chart_pts += 15
+                chart_pts += 7
                 criteria_tags.append("Pivot Aligned" if not is_bearish else "Below Pivot")
             else:
-                chart_pts += 6
+                chart_pts += 2
         if not is_bearish and range_pct >= 65:
             criteria_tags.append(f"52W Strength {range_pct}%")
 
-    conviction = min(100, news_pts + chart_pts)
+    conviction = max(0, min(100, news_pts + chart_pts))
     return {
         "is_recent": is_recent,
         "conviction_score": conviction,
         "criteria_tags": criteria_tags,
         "rsi": rsi,
         "rsi_badge": tech.get("rsi_badge", "Neutral") if tech else "Neutral",
+        "ema20": ema20,
+        "ema50": ema50,
+        "ema200": ema200,
+        "supertrend_signal": st_sig,
+        "vol_ratio": vol_ratio,
         "delivery_pct": del_pct,
         "delivery_status": tech.get("delivery_status", "Normal") if tech else "Normal",
         "support_1": s1,
@@ -408,11 +456,11 @@ def select_top5_news_stocks(mode: str = "fno", force_refresh: bool = True) -> Li
         enriched.update(meta_score)
         enriched_pool.append(enriched)
 
-    if mode == "stock":
-        enriched_pool.sort(
-            key=lambda x: (x.get("is_recent", 0), x.get("conviction_score", 0), x.get("news_ts", 0)),
-            reverse=True,
-        )
+    # Rank all 3 modes (fno, options, stock) by recency + News+Technical conviction score
+    enriched_pool.sort(
+        key=lambda x: (x.get("is_recent", 0), x.get("conviction_score", 0), x.get("news_ts", 0)),
+        reverse=True,
+    )
 
     selected: List[Dict[str, Any]] = []
     seen = set()

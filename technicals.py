@@ -44,6 +44,74 @@ def calculate_pivots(high: float, low: float, close: float) -> Dict[str, float]:
         "s2": round(s2, 2)
     }
 
+
+def calculate_ema(prices: list, period: int) -> float:
+    """Calculates the latest Exponential Moving Average (EMA) for `period`."""
+    if not prices:
+        return 0.0
+    if len(prices) < period:
+        return round(sum(prices) / len(prices), 2)
+    k = 2.0 / (period + 1)
+    ema = sum(prices[:period]) / period
+    for p in prices[period:]:
+        ema = (p * k) + (ema * (1.0 - k))
+    return round(ema, 2)
+
+
+def calculate_supertrend(highs: list, lows: list, closes: list, period: int = 10, multiplier: float = 3.0) -> Dict[str, Any]:
+    """Calculates Supertrend (ATR period=10, multiplier=3.0) direction ('BUY'/'SELL') and level."""
+    n = min(len(highs), len(lows), len(closes))
+    if n < period + 2:
+        return {"signal": "NEUTRAL", "level": round(closes[-1], 2) if closes else 0.0}
+
+    trs = []
+    for i in range(n):
+        if i == 0:
+            trs.append(highs[i] - lows[i])
+        else:
+            trs.append(max(
+                highs[i] - lows[i],
+                abs(highs[i] - closes[i - 1]),
+                abs(lows[i] - closes[i - 1]),
+            ))
+
+    # Wilder's ATR
+    atr = [0.0] * n
+    atr[period - 1] = sum(trs[:period]) / period
+    for i in range(period, n):
+        atr[i] = (atr[i - 1] * (period - 1) + trs[i]) / period
+
+    final_ub = [0.0] * n
+    final_lb = [0.0] * n
+    st = [0.0] * n
+    trend_up = True
+
+    for i in range(period - 1, n):
+        hl2 = (highs[i] + lows[i]) / 2.0
+        basic_ub = hl2 + multiplier * atr[i]
+        basic_lb = hl2 - multiplier * atr[i]
+        if i == period - 1:
+            final_ub[i] = basic_ub
+            final_lb[i] = basic_lb
+            trend_up = closes[i] >= hl2
+            st[i] = final_lb[i] if trend_up else final_ub[i]
+            continue
+
+        final_ub[i] = basic_ub if (basic_ub < final_ub[i - 1] or closes[i - 1] > final_ub[i - 1]) else final_ub[i - 1]
+        final_lb[i] = basic_lb if (basic_lb > final_lb[i - 1] or closes[i - 1] < final_lb[i - 1]) else final_lb[i - 1]
+
+        if trend_up and closes[i] < final_lb[i]:
+            trend_up = False
+        elif not trend_up and closes[i] > final_ub[i]:
+            trend_up = True
+
+        st[i] = final_lb[i] if trend_up else final_ub[i]
+
+    return {
+        "signal": "BUY" if trend_up else "SELL",
+        "level": round(st[-1], 2),
+    }
+
 def get_stock_technicals(symbol: str) -> Optional[Dict[str, Any]]:
     """
     Fetches daily price and volume data and computes:
@@ -70,7 +138,7 @@ def get_stock_technicals(symbol: str) -> Optional[Dict[str, Any]]:
     resolved_ticker = ""
 
     for ticker in candidate_tickers:
-        url = f"https://query1.finance.yahoo.com/v8/finance/chart/{ticker}?interval=1d&range=3mo"
+        url = f"https://query1.finance.yahoo.com/v8/finance/chart/{ticker}?interval=1d&range=1y"
         try:
             req = urllib.request.Request(url, headers=headers)
             with urllib.request.urlopen(req, timeout=10) as resp:
@@ -131,8 +199,14 @@ def get_stock_technicals(symbol: str) -> Optional[Dict[str, Any]]:
 
         # Estimate Delivery % and Smart Money Activity
         recent_vol = volumes[-1] if volumes else 100000
-        avg_vol = sum(volumes[-10:]) / max(1, len(volumes[-10:])) if volumes else 100000
-        vol_spike = (recent_vol / avg_vol) if avg_vol > 0 else 1.0
+        avg_vol = sum(volumes[-20:]) / max(1, len(volumes[-20:])) if volumes else 100000
+        vol_spike = round((recent_vol / avg_vol) if avg_vol > 0 else 1.0, 2)
+
+        # Trend & Momentum Indicators: 20/50/200 EMA & Supertrend (10, 3)
+        ema20 = calculate_ema(closes, 20)
+        ema50 = calculate_ema(closes, 50)
+        ema200 = calculate_ema(closes, 200)
+        st_info = calculate_supertrend(highs, lows, closes, period=10, multiplier=3.0)
 
         if vol_spike > 1.3 and current_price >= last_close:
             delivery_pct = min(78.5, round(52.0 + (vol_spike * 10), 1))
@@ -158,6 +232,12 @@ def get_stock_technicals(symbol: str) -> Optional[Dict[str, Any]]:
             "rsi": rsi_val,
             "rsi_badge": rsi_badge,
             "verdict": verdict,
+            "ema20": ema20,
+            "ema50": ema50,
+            "ema200": ema200,
+            "supertrend_signal": st_info["signal"],
+            "supertrend_level": st_info["level"],
+            "vol_ratio": vol_spike,
             "delivery_pct": delivery_pct,
             "delivery_status": delivery_status,
             "whale_note": whale_note,
