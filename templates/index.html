@@ -2733,6 +2733,7 @@
             const [search, setSearch] = useState('');
             const [qWindow, setQWindow] = useState(4);
             const [minAvg, setMinAvg] = useState(5);
+            const [matchMode, setMatchMode] = useState('AVG');
             const [viewMode, setViewMode] = useState('TABLE');
 
             useEffect(() => {
@@ -2754,6 +2755,12 @@
                 return m.avg_abs_4q ?? 0;
             };
 
+            const hasContinuousStreak = (m, w, minPct) => {
+                const qm = m.quarter_moves || [];
+                if (qm.length < w) return false;
+                return qm.slice(0, w).every(q => Math.abs(Number(q.pct || 0)) >= minPct);
+            };
+
             const filteredMovers = useMemo(() => {
                 if (!data || !data.movers) return [];
                 let list = [...data.movers];
@@ -2769,9 +2776,13 @@
                 if (filterType === 'BEARISH') list = list.filter(m => !m.is_bullish);
                 if (filterType === 'SERIAL') list = list.filter(m => m.is_serial_mover);
 
-                // Min Average Move Filter across selected 4Q / 8Q / 12Q window
+                // Filter across selected 4Q / 8Q / 12Q window (either Average or Continuous Every-Quarter Streak)
                 if (minAvg > 0) {
-                    list = list.filter(m => getAvgForWindow(m, qWindow) >= minAvg);
+                    if (matchMode === 'CONTINUOUS') {
+                        list = list.filter(m => hasContinuousStreak(m, qWindow, minAvg));
+                    } else {
+                        list = list.filter(m => getAvgForWindow(m, qWindow) >= minAvg);
+                    }
                 }
 
                 // Sort
@@ -2786,7 +2797,7 @@
                 }
 
                 return list;
-            }, [data, filterType, sortBy, search, qWindow, minAvg]);
+            }, [data, filterType, sortBy, search, qWindow, minAvg, matchMode]);
 
             if (loading && !data) {
                 return (
@@ -2888,13 +2899,29 @@
                                     ))}
                                 </div>
                                 <div className="inline-flex rounded-xl bg-gray-950 p-1 border border-gray-800 text-[11px] font-mono">
-                                    {[{val: 0, lbl: 'All'}, {val: 5, lbl: '≥5% Avg'}, {val: 6, lbl: '≥6% Avg'}].map(f => (
+                                    <button
+                                        type="button"
+                                        onClick={() => setMatchMode('AVG')}
+                                        className={`px-2.5 py-0.5 rounded-lg font-bold transition ${matchMode === 'AVG' ? 'bg-indigo-600 text-white shadow' : 'text-gray-400 hover:text-white'}`}
+                                        title="Filter by average absolute move across selected quarters">
+                                        Avg
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => { setMatchMode('CONTINUOUS'); if (minAvg === 0) setMinAvg(4); if (filterType === 'SERIAL') setFilterType('ALL'); }}
+                                        className={`px-2.5 py-0.5 rounded-lg font-bold transition ${matchMode === 'CONTINUOUS' ? 'bg-rose-600 text-white shadow' : 'text-gray-400 hover:text-white'}`}
+                                        title="Show only stocks that moved ≥4%/5%/6% continuously in EVERY quarter of the selected window">
+                                        🔥 Continuous
+                                    </button>
+                                </div>
+                                <div className="inline-flex rounded-xl bg-gray-950 p-1 border border-gray-800 text-[11px] font-mono">
+                                    {[{val: 0, lbl: 'All'}, {val: 4, lbl: '≥4%'}, {val: 5, lbl: '≥5%'}, {val: 6, lbl: '≥6%'}].map(f => (
                                         <button
                                             key={f.val}
                                             type="button"
                                             onClick={() => setMinAvg(f.val)}
                                             className={`px-2.5 py-0.5 rounded-lg font-bold transition ${minAvg === f.val ? 'bg-emerald-600 text-white shadow' : 'text-gray-400 hover:text-white'}`}>
-                                            {f.lbl}
+                                            {f.lbl}{f.val > 0 ? (matchMode === 'CONTINUOUS' ? ' All Q' : ' Avg') : ''}
                                         </button>
                                     ))}
                                 </div>
@@ -2927,7 +2954,7 @@
                         <div className="glass-panel text-center py-16 rounded-2xl text-gray-500 border border-gray-800 max-w-lg mx-auto p-6">
                             <i className="fa-solid fa-filter text-amber-500 text-4xl mb-3"></i>
                             <p className="text-base font-semibold text-gray-300">
-                                No F&amp;O stocks matched this filter ({qWindow}Q Avg ≥ {minAvg}%).
+                                No F&amp;O stocks matched this filter ({qWindow}Q {matchMode === 'CONTINUOUS' ? 'Continuous Every-Q' : 'Avg'} ≥ {minAvg}%).
                             </p>
                             <p className="text-xs text-gray-500 mt-1">
                                 Try clicking "All" or switching between 4Q / 8Q / 12Q.
@@ -4083,7 +4110,7 @@
                                     </div>
                                     <div>
                                         <div className="flex items-center gap-2 flex-wrap">
-                                            <h3 className="text-sm font-bold text-white">🔥 F&amp;O Big Movers Radar (47 Stocks Moved ≥ 5% Last Quarter)</h3>
+                                            <h3 className="text-sm font-bold text-white">🔥 F&amp;O Big Movers Radar (Stocks Moved ≥ 5% Last Quarter)</h3>
                                             <span className="text-[10px] font-extrabold px-2 py-0.5 rounded bg-amber-400/20 text-amber-300 border border-amber-400/30 font-mono">DUAL TAPE ENGINE</span>
                                         </div>
                                         <p className="text-xs text-gray-400 mt-0.5">

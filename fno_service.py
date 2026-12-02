@@ -19,40 +19,39 @@ FNO_BROADCAST_FILE = BASE_DIR / "fno_broadcasts.json"
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
-# Authoritative set of NSE F&O underlying stock symbols
+# Authoritative set of NSE F&O underlying stock symbols (synced with live NSE master-quote)
 NSE_FNO_SYMBOLS = {
-    "AARTIIND", "ABB", "ABBOTINDIA", "ABCAPITAL", "ABFRL", "ACC", "ADANIENT",
-    "ADANIPORTS", "ALKEM", "AMBUJACEM", "APLAPOLLO", "APOLLOHOSP", "APOLLOTYRE", "ASHOKLEY",
-    "ASIANPAINT", "ASTRAL", "ATUL", "AUBANK", "AUROPHARMA", "AXISBANK",
-    "BAJAJ-AUTO", "BAJAJFINSV", "BAJFINANCE", "BALKRISIND", "BALRAMCHIN",
-    "BANDHANBNK", "BANKBARODA", "BATAINDIA", "BEL", "BERGEPAINT", "BHARATFORG",
-    "BHEL", "BHARTIARTL", "BIOCON", "BOSCHLTD", "BPCL", "BRITANNIA", "BSOFT",
-    "CANBK", "CANFINHOME", "CHAMBLFERT", "CHOLAFIN", "CIPLA", "COALINDIA",
-    "COFORGE", "COLPAL", "CONCOR", "COROMANDEL", "CROMPTON", "CUMMINSIND",
-    "DABUR", "DALBHARAT", "DELHIVERY", "DIVISLAB", "DIXON", "DLF",
-    "DRREDDY", "EICHERMOT", "ESCORTS", "EXIDEIND", "FEDERALBNK", "GAIL",
-    "GLENMARK", "GMRINFRA", "GNFC", "GODREJCP", "GODREJPROP", "GRANULES",
-    "GRASIM", "GUJGASLTD", "HAL", "HAVELLS", "HCLTECH", "HDFCAMC", "HDFCBANK",
-    "HDFCLIFE", "HEROMOTOCO", "HINDALCO", "HINDCOPPER", "HINDPETRO", "HINDUNILVR",
-    "HUDCO", "ICICIBANK", "ICICIGI", "ICICIPRULI", "IDEA", "IDFCFIRSTB", "IEX",
-    "IGL", "INDHOTEL", "INDIACEM", "INDIAMART", "INDIANB", "INDIGO", "INDUSINDBK",
-    "INDUSTOWER", "INFY", "IOC", "IPCALAB", "IRCTC", "IREDA", "IRFC", "ITC",
-    "JINDALSTEL", "JIOFIN", "JKCEMENT", "JSWENERGY", "JSWSTEEL", "JUBLFOOD",
-    "KALYANKJIL", "KEI", "KOTAKBANK", "LALPATHLAB", "LAURUSLABS", "LICHSGFIN",
-    "LICI", "LT", "LTIM", "LTTS", "LUPIN", "M&M", "M&MFIN", "MANAPPURAM",
-    "MARICO", "MARUTI", "MAXHEALTH", "MCDOWELL-N", "MCX", "METROPOLIS",
-    "MFSL", "MGL", "MOTHERSON", "MPHASIS", "MRF", "MUTHOOTFIN", "NATIONALUM",
-    "NAUKRI", "NAVINFLUOR", "NESTLEIND", "NHPC", "NMDC", "NTPC", "NYKAA",
-    "OBEROIRLTY", "OFSS", "ONGC", "PAGEIND", "PAYTM", "PEL", "PERSISTENT",
-    "PETRONET", "PFC", "PHOENIXLTD", "PIDILITIND", "PIIND", "PNB", "POLICYBZR",
-    "POLYCAB", "POONAWALLA", "POWERGRID", "PRESTIGE", "PVRINOX", "RAMCOCEM",
-    "RBLBANK", "RECLTD", "RELIANCE", "SAIL", "SBICARD", "SBILIFE", "SBIN",
-    "SHREECEM", "SHRIRAMFIN", "SIEMENS", "SOLARINDS", "SONACOMS", "SRF",
-    "SUNPHARMA", "SUNTV", "SUPREMEIND", "SYNGENE", "TATACHEM", "TATACOMM",
-    "TATACONSUM", "TATAELXSI", "TATAMOTORS", "TATAPOWER", "TATASTEEL",
-    "TCS", "TECHM", "TIINDIA", "TITAN", "TORNTPHARM", "TORNTPOWER", "TRENT",
-    "TVSMOTOR", "UBL", "ULTRACEMCO", "UNIONBANK", "UPL", "VBL", "VEDL",
-    "VOLTAS", "WIPRO", "YESBANK", "ZEEL", "ZOMATO", "ZYDUSLIFE"
+    "360ONE", "ABB", "ABCAPITAL", "ACUTAAS", "ADANIENSOL", "ADANIENT", "ADANIGREEN",
+    "ADANIPORTS", "ADANIPOWER", "ALKEM", "AMBER", "AMBUJACEM", "ANANDRATHI", "ANGELONE",
+    "APARINDS", "APLAPOLLO", "APOLLOHOSP", "ASHOKLEY", "ASIANPAINT", "ASTRAL",
+    "ATHERENERG", "AUBANK", "AUROPHARMA", "AXISBANK", "BAJAJ-AUTO", "BAJAJFINSV",
+    "BAJFINANCE", "BANDHANBNK", "BANKBARODA", "BANKINDIA", "BDL", "BEL", "BHARATFORG",
+    "BHARTIARTL", "BHEL", "BIOCON", "BLUESTARCO", "BOSCHLTD", "BPCL", "BRITANNIA",
+    "BSE", "CAMS", "CANBK", "CDSL", "CGPOWER", "CHOLAFIN", "CIPLA", "COALINDIA",
+    "COCHINSHIP", "COFORGE", "COLPAL", "CONCOR", "COROMANDEL", "CROMPTON", "CUB",
+    "CUMMINSIND", "DABUR", "DATAPATTNS", "DELHIVERY", "DIVISLAB", "DIXON", "DLF",
+    "DMART", "DRREDDY", "EICHERMOT", "ENRIN", "ETERNAL", "FEDERALBNK", "FORCEMOT",
+    "FORTIS", "GAIL", "GLENMARK", "GMRAIRPORT", "GODFRYPHLP", "GODREJCP", "GODREJPROP",
+    "GRASIM", "GVT&D", "HAL", "HAVELLS", "HCLTECH", "HDFCAMC", "HDFCBANK", "HDFCLIFE",
+    "HEROMOTOCO", "HINDALCO", "HINDPETRO", "HINDUNILVR", "HINDZINC", "HYUNDAI",
+    "ICICIBANK", "ICICIGI", "ICICILIFE", "IDEA", "IDFCFIRSTB", "INDHOTEL", "INDIANB",
+    "INDIGO", "INDUSINDBK", "INDUSTOWER", "INFY", "INOXWIND", "IOC", "IRFC", "ITC",
+    "JINDALSTEL", "JIOFIN", "JSWENERGY", "JSWSTEEL", "JUBLFOOD", "KALYANKJIL",
+    "KARURVYSYA", "KAYNES", "KEI", "KFINTECH", "KOTAKBANK", "KPITTECH", "LAURUSLABS",
+    "LICHSGFIN", "LICI", "LODHA", "LT", "LTF", "LTM", "LUPIN", "M&M", "MAHABANK",
+    "MANAPPURAM", "MANKIND", "MARICO", "MARUTI", "MAXHEALTH", "MAZDOCK", "MCX",
+    "MFSL", "MOTHERSON", "MOTILALOFS", "MPHASIS", "MUTHOOTFIN", "NAM-INDIA",
+    "NATIONALUM", "NAUKRI", "NAVINFLUOR", "NBCC", "NESTLEIND", "NHPC", "NMDC",
+    "NTPC", "NYKAA", "OBEROIRLTY", "OFSS", "OIL", "ONGC", "PAGEIND", "PATANJALI",
+    "PAYTM", "PERSISTENT", "PETRONET", "PFC", "PGEL", "PHOENIXLTD", "PIDILITIND",
+    "PIIND", "PNB", "PNBHOUSING", "POLICYBZR", "POLYCAB", "POWERGRID", "POWERINDIA",
+    "PREMIERENE", "PRESTIGE", "RADICO", "RBLBANK", "RECLTD", "RELIANCE", "RVNL",
+    "SAGILITY", "SAIL", "SBICARD", "SBILIFE", "SBIN", "SHREECEM", "SHRIRAMFIN",
+    "SIEMENS", "SOLARINDS", "SONACOMS", "SRF", "SUNPHARMA", "SUPREMEIND", "SUZLON",
+    "SWIGGY", "SYRMA", "TATACONSUM", "TATAELXSI", "TATAPOWER", "TATASTEEL", "TCS",
+    "TECHM", "TIINDIA", "TITAN", "TMPV", "TORNTPHARM", "TRENT", "TVSMOTOR",
+    "UJJIVANSFB", "ULTRACEMCO", "UNIONBANK", "UNITDSPR", "UNOMINDA", "UPL", "VBL",
+    "VEDL", "VMM", "VOLTAS", "WAAREEENER", "WIPRO", "YESBANK", "ZYDUSLIFE"
 }
 
 # Standard NSE Market Lot Sizes for Equity Derivatives
@@ -103,6 +102,7 @@ NSE_LOT_SIZES: Dict[str, int] = {
 
 def get_fno_lot_size(symbol: str, price: float = 0.0) -> int:
     """Returns official NSE lot size for F&O stocks, or 0 for non-F&O stocks."""
+    refresh_live_nse_fno_symbols()
     sym = (symbol or "").upper().replace(".NS", "").replace("&", "%26")
     if sym in NSE_LOT_SIZES:
         return NSE_LOT_SIZES[sym]
@@ -227,6 +227,48 @@ def fetch_live_nse_option_chain(symbol: str, expiry: Optional[str] = None) -> Di
             _NSE_OC_SESSION_TS = 0.0
             continue
     return {}
+
+
+_FNO_LIST_SYNC_TS = 0.0
+
+
+def refresh_live_nse_fno_symbols(force: bool = False) -> set:
+    """
+    Syncs NSE_FNO_SYMBOLS and NSE_LOT_SIZES in-place with NSE's live official F&O list
+    (master-quote + fo_mktlots.csv), cached for 24h.
+    """
+    global _FNO_LIST_SYNC_TS
+    now_ts = time.time()
+    if not force and _FNO_LIST_SYNC_TS > 0 and (now_ts - _FNO_LIST_SYNC_TS) < 86400:
+        return NSE_FNO_SYMBOLS
+    sess = _get_nse_option_session()
+    try:
+        r = sess.get("https://www.nseindia.com/api/master-quote", verify=False, timeout=8)
+        if r.status_code == 200:
+            raw = r.json()
+            if isinstance(raw, list) and len(raw) >= 100:
+                live_syms = {str(x).strip().upper() for x in raw if x}
+                NSE_FNO_SYMBOLS.clear()
+                NSE_FNO_SYMBOLS.update(live_syms)
+                _FNO_LIST_SYNC_TS = now_ts
+    except Exception:
+        pass
+    try:
+        r_lots = sess.get("https://nsearchives.nseindia.com/content/fo/fo_mktlots.csv", verify=False, timeout=8)
+        if r_lots.status_code == 200 and len(r_lots.text) > 1000:
+            reader = csv.reader(io.StringIO(r_lots.text))
+            for row in reader:
+                if len(row) < 3:
+                    continue
+                sym = row[1].strip().upper()
+                if not sym or sym in ("SYMBOL", "NIFTY", "BANKNIFTY", "MIDCPNIFTY", "FINNIFTY", "NIFTYFPI", "NIFTYNXT50"):
+                    continue
+                lot_str = row[2].strip()
+                if lot_str.isdigit() and int(lot_str) > 0:
+                    NSE_LOT_SIZES[sym] = int(lot_str)
+    except Exception:
+        pass
+    return NSE_FNO_SYMBOLS
 
 def get_strike_step(price: float) -> float:
     """Standard NSE Equity Derivative Option Strike Step Intervals."""
@@ -1465,6 +1507,7 @@ def get_fno_last_quarter_leaderboard_data() -> List[Dict[str, Any]]:
     Returns structured list of all F&O stocks with last quarter results and option metrics
     for the web UI interactive leaderboard.
     """
+    refresh_live_nse_fno_symbols()
     if not FNO_CSV_FILE.exists():
         generate_all_fno_csv()
 
@@ -1474,6 +1517,9 @@ def get_fno_last_quarter_leaderboard_data() -> List[Dict[str, Any]]:
             reader = csv.DictReader(f)
             for row in reader:
                 try:
+                    sym = (row.get("Symbol", "") or "").strip().upper()
+                    if not sym or sym not in NSE_FNO_SYMBOLS:
+                        continue
                     spot_pct = float(row.get("Spot Move (%)") or 0.0)
                     max_ce_pct = float(row.get("Max Call Run (%)") or 0.0)
                     max_pe_pct = float(row.get("Max Put Run (%)") or 0.0)
@@ -1523,18 +1569,22 @@ def get_fno_5pct_movers_data(force_refresh: bool = False) -> Dict[str, Any]:
     4-quarter average swing, quarter-by-quarter breakdown, and option runs.
     """
     global _CACHE_5PCT_MOVERS, _CACHE_5PCT_TIMESTAMP
+    refresh_live_nse_fno_symbols()
     now_ts = time.time()
     if not force_refresh:
         if _CACHE_5PCT_MOVERS and (now_ts - _CACHE_5PCT_TIMESTAMP < 14400):
-            return _CACHE_5PCT_MOVERS
+            movers = [m for m in _CACHE_5PCT_MOVERS.get("movers", []) if (m.get("symbol") or "").strip().upper() in NSE_FNO_SYMBOLS]
+            return {**_CACHE_5PCT_MOVERS, "movers": movers, "count": len(movers)}
         if FNO_5PCT_FILE.exists():
             try:
                 mtime = FNO_5PCT_FILE.stat().st_mtime
                 if now_ts - mtime < 14400:
                     with open(FNO_5PCT_FILE, "r", encoding="utf-8") as f:
                         data = json.load(f)
-                        movers_list = data.get("movers", [])
+                        movers_list = [m for m in data.get("movers", []) if (m.get("symbol") or "").strip().upper() in NSE_FNO_SYMBOLS]
                         if movers_list and "avg_abs_8q" in movers_list[0]:
+                            data["movers"] = movers_list
+                            data["count"] = len(movers_list)
                             _CACHE_5PCT_MOVERS = data
                             _CACHE_5PCT_TIMESTAMP = mtime
                             return data
@@ -1604,6 +1654,19 @@ def get_fno_5pct_movers_data(force_refresh: bool = False) -> Dict[str, Any]:
         consistency_5pct_all = sum(1 for q in q_moves[:12] if abs(q.get("pct", 0.0)) >= 5.0)
         consistency_label = f"⭐ {consistency_5pct}/{max(min(len(q_moves), 4), 1)} Qtrs ≥5%" if consistency_5pct >= 2 else f"⚡ Breakout ({consistency_5pct}/{max(min(len(q_moves), 4), 1)} Qtrs)"
 
+        def _calc_streak(threshold: float) -> int:
+            cnt = 0
+            for q in q_moves[:12]:
+                if abs(float(q.get("pct") or 0.0)) >= threshold:
+                    cnt += 1
+                else:
+                    break
+            return cnt
+
+        streak_4pct = _calc_streak(4.0)
+        streak_5pct = _calc_streak(5.0)
+        streak_6pct = _calc_streak(6.0)
+
         # Historical edge summary only; live DTE strikes & 15-Sec Limits are computed evening-before & on Result Day
         strike_setup = get_fno_strike_setup(base_spot, vol, sym)
         if is_bullish:
@@ -1644,6 +1707,9 @@ def get_fno_5pct_movers_data(force_refresh: bool = False) -> Dict[str, Any]:
             "consistency_5pct": consistency_5pct,
             "consistency_5pct_all": consistency_5pct_all,
             "consistency_label": consistency_label,
+            "streak_4pct": streak_4pct,
+            "streak_5pct": streak_5pct,
+            "streak_6pct": streak_6pct,
             "is_serial_mover": consistency_5pct >= 2,
             "strike_setup": strike_setup,
             "quarter_moves": [
