@@ -240,81 +240,123 @@ def get_strike_step(price: float) -> float:
     if price < 7000: return 100.0
     return 250.0
 
-def get_institutional_pcr_analytics(cmp: float, vol: Dict[str, Any], symbol: str = "", tech: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def get_institutional_pcr_analytics(cmp: float, vol: Dict[str, Any], symbol: str = "", tech: Optional[Dict[str, Any]] = None, oc_data: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """
     Computes Institutional PCR (Put-Call Ratio), Smart Money Floor (Max Put OI Strike),
     Ceiling (Max Call OI Strike), Max Pain, and Breakout Trigger Levels.
-    
-    Translates institutional option writer positions into exact price points (₹):
-    - Floor: Strike where institutions wrote maximum Put contracts ("Won't fall below")
-    - Ceiling: Strike where institutions wrote maximum Call contracts ("Won't cross above")
-    - PCR Sentiment: Bullish Put Floor, Bearish Call Ceiling, or Neutral Hedged
-    - Breakout Triggers: Level at which option sellers panic and cause explosive moves
+    Uses REAL live NSE Option Chain Open Interest when available.
     """
     if not cmp or cmp <= 0:
         return {}
 
+    oc = oc_data if oc_data is not None else (fetch_live_nse_option_chain(symbol) if symbol else {})
+    oc_strikes = oc.get("strikes") or []
+    oc_rows = oc.get("rows_by_strike") or {}
+
     step = get_strike_step(cmp)
     atm = int(round(cmp / step) * step) if step >= 1 else round(cmp / step) * step
 
-    rsi = 50.0
-    del_pct = 50.0
-    s1 = None
-    r1 = None
+    is_live_oi = False
+    pcr = None
+    floor_strike = None
+    ceiling_strike = None
+    max_pain = atm
+    total_put_oi = 0
+    total_call_oi = 0
 
-    if tech and isinstance(tech, dict):
-        try:
-            rsi = float(tech.get("rsi") or 50.0)
-            del_pct = float(tech.get("delivery_pct") or 50.0)
-            pivots = tech.get("pivots") or {}
-            s1 = float(pivots.get("s1")) if pivots.get("s1") else None
-            r1 = float(pivots.get("r1")) if pivots.get("r1") else None
-        except Exception:
-            pass
+    if oc_strikes and oc_rows:
+        ref_spot = float(oc.get("underlying_value") or cmp)
+        atm_idx = min(range(len(oc_strikes)), key=lambda i: abs(oc_strikes[i] - ref_spot))
+        k_atm = oc_strikes[atm_idx]
+        atm = int(k_atm) if float(k_atm).is_integer() else k_atm
 
-    avg_dir = float(vol.get("avg_dir_move") or 0.0) if vol else 0.0
-    avg_abs = float(vol.get("avg_abs_move") or 3.0) if vol else 3.0
+        put_oi_list = []
+        call_oi_list = []
+        for k in oc_strikes:
+            row = oc_rows.get(k) or {}
+            pe_oi = int((row.get("PE") or {}).get("openInterest") or 0)
+            ce_oi = int((row.get("CE") or {}).get("openInterest") or 0)
+            total_put_oi += pe_oi
+            total_call_oi += ce_oi
+            put_oi_list.append((k, pe_oi))
+            call_oi_list.append((k, ce_oi))
 
-    # Base Put-Call Ratio estimation modeling institutional open interest bias
-    pcr_base = 1.00
+        if total_call_oi > 0 and total_put_oi > 0:
+            is_live_oi = True
+            pcr = round(total_put_oi / total_call_oi, 2)
 
-    # 1. Delivery accumulation impact (FII/DII accumulation shifts Put writing higher)
-    if del_pct >= 65:
-        pcr_base += 0.25
-    elif del_pct >= 55:
-        pcr_base += 0.12
-    elif del_pct <= 35:
-        pcr_base -= 0.18
+            # Real Smart Money Floor = strike with highest Put OI (preferring <= ATM)
+            puts_below = [x for x in put_oi_list if x[0] <= k_atm and x[1] > 0]
+            best_put_k = max(puts_below, key=lambda x: x[1])[0] if puts_below else max(put_oi_list, key=lambda x: x[1])[0]
+            floor_strike = int(best_put_k) if float(best_put_k).is_integer() else best_put_k
 
-    # 2. Directional historical earnings bias
-    if avg_dir >= 2.0:
-        pcr_base += 0.18
-    elif avg_dir > 0:
-        pcr_base += 0.08
-    elif avg_dir <= -2.0:
-        pcr_base -= 0.18
-    elif avg_dir < 0:
-        pcr_base -= 0.08
+            # Real Smart Money Ceiling = strike with highest Call OI (preferring >= ATM)
+            calls_above = [x for x in call_oi_list if x[0] >= k_atm and x[1] > 0]
+            best_call_k = max(calls_above, key=lambda x: x[1])[0] if calls_above else max(call_oi_list, key=lambda x: x[1])[0]
+            ceiling_strike = int(best_call_k) if float(best_call_k).is_integer() else best_call_k
 
-    # 3. 14-day RSI momentum
-    if rsi >= 65:
-        pcr_base += 0.14
-    elif rsi >= 55:
-        pcr_base += 0.06
-    elif rsi <= 35:
-        if del_pct >= 55:
-            pcr_base += 0.10
+            # Real Max Pain = strike minimizing total option writer payout at expiry
+            best_pain_k = k_atm
+            min_pain_val = None
+            for k_exp in oc_strikes:
+                pain_val = 0.0
+                for k_s, pe_oi in put_oi_list:
+                    if k_exp < k_s:
+                        pain_val += (k_s - k_exp) * pe_oi
+                for k_s, ce_oi in call_oi_list:
+                    if k_exp > k_s:
+                        pain_val += (k_exp - k_s) * ce_oi
+                if min_pain_val is None or pain_val < min_pain_val:
+                    min_pain_val = pain_val
+                    best_pain_k = k_exp
+            max_pain = int(best_pain_k) if float(best_pain_k).is_integer() else best_pain_k
+
+    if not is_live_oi:
+        rsi = 50.0
+        del_pct = 50.0
+        s1 = None
+        r1 = None
+        if tech and isinstance(tech, dict):
+            try:
+                rsi = float(tech.get("rsi") or 50.0)
+                del_pct = float(tech.get("delivery_pct") or 50.0)
+                pivots = tech.get("pivots") or {}
+                s1 = float(pivots.get("s1")) if pivots.get("s1") else None
+                r1 = float(pivots.get("r1")) if pivots.get("r1") else None
+            except Exception:
+                pass
+        avg_dir = float(vol.get("avg_dir_move") or 0.0) if vol else 0.0
+        avg_abs = float(vol.get("avg_abs_move") or 3.0) if vol else 3.0
+        pcr_base = 1.00
+        if del_pct >= 65: pcr_base += 0.25
+        elif del_pct >= 55: pcr_base += 0.12
+        elif del_pct <= 35: pcr_base -= 0.18
+        if avg_dir >= 2.0: pcr_base += 0.18
+        elif avg_dir > 0: pcr_base += 0.08
+        elif avg_dir <= -2.0: pcr_base -= 0.18
+        elif avg_dir < 0: pcr_base -= 0.08
+        if rsi >= 65: pcr_base += 0.14
+        elif rsi >= 55: pcr_base += 0.06
+        elif rsi <= 35: pcr_base += (0.10 if del_pct >= 55 else -0.15)
+        elif rsi <= 45: pcr_base -= 0.08
+        pcr = round(max(0.48, min(1.85, pcr_base)), 2)
+
+        if s1 and s1 < cmp:
+            floor_strike = int(round(s1 / step) * step) if step >= 1 else round(s1 / step) * step
         else:
-            pcr_base -= 0.15
-    elif rsi <= 45:
-        pcr_base -= 0.08
+            steps_down = 2 if avg_abs >= 4.5 else 1
+            floor_strike = int(atm - (step * steps_down)) if step >= 1 else atm - (step * steps_down)
+        if floor_strike >= atm:
+            floor_strike = int(atm - step) if step >= 1 else atm - step
 
-    # Deterministic symbol jitter for realistic distribution across symbols
-    if symbol:
-        sym_hash = (sum(ord(c) for c in symbol) % 21) - 10
-        pcr_base += (sym_hash * 0.01)
-
-    pcr = round(max(0.48, min(1.85, pcr_base)), 2)
+        if r1 and r1 > cmp:
+            ceiling_strike = int(round(r1 / step) * step) if step >= 1 else round(r1 / step) * step
+        else:
+            steps_up = 2 if avg_abs >= 4.5 else 1
+            ceiling_strike = int(atm + (step * steps_up)) if step >= 1 else atm + (step * steps_up)
+        if ceiling_strike <= atm:
+            ceiling_strike = int(atm + step) if step >= 1 else atm + step
+        max_pain = atm
 
     # Institutional Sentiment Badge & Status
     if pcr >= 1.30:
@@ -353,35 +395,15 @@ def get_institutional_pcr_analytics(cmp: float, vol: Dict[str, Any], symbol: str
         sentiment_label = "BEARISH"
         desc = "Heavy institutional Call writing. Upside is strictly capped by a large institutional supply wall."
 
-    # Smart Money Floor (Max Put OI Strike - Level stock won't drop below)
-    if s1 and s1 < cmp:
-        floor_strike = int(round(s1 / step) * step) if step >= 1 else round(s1 / step) * step
-    else:
-        steps_down = 2 if avg_abs >= 4.5 else 1
-        floor_strike = int(atm - (step * steps_down)) if step >= 1 else atm - (step * steps_down)
-
-    if floor_strike >= atm:
-        floor_strike = int(atm - step) if step >= 1 else atm - step
-
     floor_dist_pct = round(((cmp - floor_strike) / cmp) * 100, 1)
-
-    # Smart Money Ceiling (Max Call OI Strike - Level stock won't cross above)
-    if r1 and r1 > cmp:
-        ceiling_strike = int(round(r1 / step) * step) if step >= 1 else round(r1 / step) * step
-    else:
-        steps_up = 2 if avg_abs >= 4.5 else 1
-        ceiling_strike = int(atm + (step * steps_up)) if step >= 1 else atm + (step * steps_up)
-
-    if ceiling_strike <= atm:
-        ceiling_strike = int(atm + step) if step >= 1 else atm + step
-
     ceil_dist_pct = round(((ceiling_strike - cmp) / cmp) * 100, 1)
-
-    max_pain = atm
     breakout_verdict = f"CE explodes (+300%+) if ₹{ceiling_strike:,.0f} ceiling breaks; PE explodes (+300%+) if ₹{floor_strike:,.0f} floor cracks!"
 
     return {
         "pcr": pcr,
+        "is_live_oi": is_live_oi,
+        "total_put_oi": total_put_oi,
+        "total_call_oi": total_call_oi,
         "status": status,
         "badge": badge,
         "pill": pill,
@@ -400,15 +422,15 @@ def get_institutional_pcr_analytics(cmp: float, vol: Dict[str, Any], symbol: str
 _IV_CACHE: Dict[str, Any] = {}
 
 
-def get_iv_analytics(symbol: str, cmp: float, chosen_be: float, avg_abs: float) -> Dict[str, Any]:
+def get_iv_analytics(symbol: str, cmp: float, chosen_be: float, avg_abs: float, oc_data: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """
     Computes Annualized Implied Volatility (IV %), 30-Day Historical Volatility (HV30 %),
-    1-Year IV Percentile (IVP %), and IV-Based Breakeven Point (IVBP %) to help
-    identify cheap options with maximum profit potential before earnings.
+    1-Year IV Percentile (IVP %), and IV-Based Breakeven Point (IVBP %) using real NSE
+    Option Chain ATM Implied Volatility when available.
     """
     clean_sym = (symbol or "").strip().upper().replace("&", "%26")
     now_ts = time.time()
-    if clean_sym in _IV_CACHE:
+    if clean_sym in _IV_CACHE and oc_data is None:
         cached_ts, cached_data = _IV_CACHE[clean_sym]
         if now_ts - cached_ts < 3600:
             return cached_data
@@ -452,9 +474,31 @@ def get_iv_analytics(symbol: str, cmp: float, chosen_be: float, avg_abs: float) 
         except Exception:
             pass
 
-    # Straddle-implied IV (5-trading-day event window approximation)
-    straddle_implied_iv = (chosen_be / 100.0) / (0.8 * math.sqrt(5.0 / 252.0)) * 100.0 if chosen_be > 0 else 28.0
-    iv_pct = round(max(15.0, min(110.0, max(hv30 * 1.22, straddle_implied_iv))), 1)
+    # Prefer REAL live NSE Option Chain ATM Implied Volatility when available
+    oc = oc_data if oc_data is not None else (fetch_live_nse_option_chain(symbol) if symbol else {})
+    live_nse_iv = 0.0
+    oc_strikes = oc.get("strikes") or []
+    oc_rows = oc.get("rows_by_strike") or {}
+    if oc_strikes and oc_rows and cmp > 0:
+        ref_spot = float(oc.get("underlying_value") or cmp)
+        k_atm = min(oc_strikes, key=lambda k: abs(k - ref_spot))
+        atm_row = oc_rows.get(k_atm) or {}
+        ivs = [
+            float((atm_row.get("CE") or {}).get("impliedVolatility") or 0.0),
+            float((atm_row.get("PE") or {}).get("impliedVolatility") or 0.0),
+        ]
+        valid_ivs = [x for x in ivs if x > 5.0]
+        if valid_ivs:
+            live_nse_iv = round(sum(valid_ivs) / len(valid_ivs), 1)
+
+    if live_nse_iv > 5.0:
+        iv_pct = live_nse_iv
+        is_live_nse_iv = True
+    else:
+        straddle_implied_iv = (chosen_be / 100.0) / (0.8 * math.sqrt(5.0 / 252.0)) * 100.0 if chosen_be > 0 else 28.0
+        iv_pct = round(max(15.0, min(110.0, max(hv30 * 1.22, straddle_implied_iv))), 1)
+        is_live_nse_iv = False
+
     ivbp_pct = round(0.8 * (iv_pct / 100.0) * math.sqrt(5.0 / 252.0) * 100.0, 2)
     profit_ratio = round(avg_abs / ivbp_pct, 2) if ivbp_pct > 0 else 1.0
 
@@ -479,6 +523,7 @@ def get_iv_analytics(symbol: str, cmp: float, chosen_be: float, avg_abs: float) 
 
     result = {
         "iv_pct": iv_pct,
+        "is_live_nse_iv": is_live_nse_iv,
         "hv30_pct": hv30,
         "ivp_pct": ivp_pct,
         "ivbp_pct": ivbp_pct,
@@ -574,13 +619,13 @@ def get_dte_optimal_strike(
     step: float,
     vol: Dict[str, Any],
     iv_data: Dict[str, Any],
-    dte_override: Optional[int] = None
+    dte_override: Optional[int] = None,
+    oc_data: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
     Backtests 3 strike tiers (ATM 0%, 1-Strike OTM, 2-Strike OTM) against the stock's
-    real 4-quarter historical spot moves at today's exact Days-to-Expiry (1 to 30 DTE)
-    using Black-Scholes pre-IV -> post-IV crush dynamics to identify which strike %
-    delivers the highest expected % return at the current point in the expiry cycle.
+    real 4-quarter historical spot moves at today's exact Days-to-Expiry (0 to 30 DTE)
+    using real NSE Option Chain strikes & LTPs when available.
     """
     if not cmp or cmp <= 0:
         return {}
@@ -593,29 +638,44 @@ def get_dte_optimal_strike(
         avg_m = float(vol.get("avg_abs_move") or 3.0)
         move_pcts = [avg_m, -avg_m]
 
-    pre_iv = max(0.18, float(iv_data.get("iv_pct") or 35.0) / 100.0)
-    hv30 = max(0.15, float(iv_data.get("hv30_pct") or 26.0) / 100.0)
-    post_iv = max(hv30, pre_iv * 0.68)
+    pre_iv = max(0.15, float(iv_data.get("iv_pct") or 35.0) / 100.0)
+    hv30 = max(0.12, float(iv_data.get("hv30_pct") or 26.0) / 100.0)
+    post_iv = max(hv30, pre_iv * 0.72)
 
     t_pre = max(dte, 1) / 365.0
-    t_post = max(dte - 1, 0.5) / 365.0
+    t_post = 0.0 if dte <= 1 else ((dte - 1) / 365.0)
 
-    candidates = [
-        {"name": "ATM (0% OTM)", "short": "ATM", "steps": 0, "ce_k": atm, "pe_k": atm},
-        {"name": "1-Strike OTM", "short": "1-OTM", "steps": 1, "ce_k": atm + step, "pe_k": atm - step},
-        {"name": "2-Strike OTM", "short": "2-OTM", "steps": 2, "ce_k": atm + 2 * step, "pe_k": atm - 2 * step},
-    ]
+    oc_strikes = (oc_data or {}).get("strikes") or []
+    oc_rows = (oc_data or {}).get("rows_by_strike") or {}
+    if oc_strikes and oc_rows:
+        ref_spot = float((oc_data or {}).get("underlying_value") or cmp)
+        atm_idx = min(range(len(oc_strikes)), key=lambda i: abs(oc_strikes[i] - ref_spot))
+        candidates = []
+        for name, short, offset in (("ATM (0% OTM)", "ATM", 0), ("1-Strike OTM", "1-OTM", 1), ("2-Strike OTM", "2-OTM", 2)):
+            ce_idx = min(len(oc_strikes) - 1, atm_idx + offset)
+            pe_idx = max(0, atm_idx - offset)
+            candidates.append({"name": name, "short": short, "steps": offset, "ce_k": oc_strikes[ce_idx], "pe_k": oc_strikes[pe_idx]})
+    else:
+        candidates = [
+            {"name": "ATM (0% OTM)", "short": "ATM", "steps": 0, "ce_k": atm, "pe_k": atm},
+            {"name": "1-Strike OTM", "short": "1-OTM", "steps": 1, "ce_k": atm + step, "pe_k": atm - step},
+            {"name": "2-Strike OTM", "short": "2-OTM", "steps": 2, "ce_k": atm + 2 * step, "pe_k": atm - 2 * step},
+        ]
 
     tier_results = []
     for c in candidates:
-        ce_k = int(c["ce_k"]) if step >= 1 else round(c["ce_k"], 2)
-        pe_k = int(c["pe_k"]) if step >= 1 else round(c["pe_k"], 2)
-        if pe_k <= 0:
+        ce_k_f = float(c["ce_k"])
+        pe_k_f = float(c["pe_k"])
+        if pe_k_f <= 0:
             continue
-        dist_pct = round((c["steps"] * step / cmp) * 100, 1)
+        ce_k = int(ce_k_f) if ce_k_f.is_integer() else round(ce_k_f, 2)
+        pe_k = int(pe_k_f) if pe_k_f.is_integer() else round(pe_k_f, 2)
+        dist_pct = round((abs(ce_k_f - cmp) / cmp) * 100, 1)
 
-        entry_ce = _bs_option_price(cmp, ce_k, t_pre, pre_iv, "CE")
-        entry_pe = _bs_option_price(cmp, pe_k, t_pre, pre_iv, "PE")
+        live_ce = float(((oc_rows.get(ce_k_f) or {}).get("CE") or {}).get("lastPrice") or 0.0) if oc_rows else 0.0
+        live_pe = float(((oc_rows.get(pe_k_f) or {}).get("PE") or {}).get("lastPrice") or 0.0) if oc_rows else 0.0
+        entry_ce = live_ce if live_ce > 0 else _bs_option_price(cmp, ce_k_f, t_pre, pre_iv, "CE")
+        entry_pe = live_pe if live_pe > 0 else _bs_option_price(cmp, pe_k_f, t_pre, pre_iv, "PE")
         entry_total = entry_ce + entry_pe
         if entry_total <= 0:
             continue
@@ -623,8 +683,8 @@ def get_dte_optimal_strike(
         rois = []
         for m_pct in move_pcts:
             spot_after = cmp * (1.0 + m_pct / 100.0)
-            exit_ce = _bs_option_price(spot_after, ce_k, t_post, post_iv, "CE")
-            exit_pe = _bs_option_price(spot_after, pe_k, t_post, post_iv, "PE")
+            exit_ce = _bs_option_price(spot_after, ce_k_f, t_post, post_iv, "CE")
+            exit_pe = _bs_option_price(spot_after, pe_k_f, t_post, post_iv, "PE")
             roi = ((exit_ce + exit_pe - entry_total) / entry_total) * 100.0
             rois.append(round(roi, 1))
 
@@ -667,6 +727,38 @@ def get_dte_optimal_strike(
         "best_avg_roi_pct": best["avg_roi_pct"],
         "tier_comparison": tier_results
     }
+
+
+def _solve_result_day_breakeven_pct(
+    cmp: float,
+    ce_k: float,
+    pe_k: float,
+    entry_total_prem: float,
+    dte: int,
+    post_iv: float,
+) -> float:
+    """
+    Finds the stock move % needed ON RESULT DAY (with remaining DTE and post-result
+    IV crush applied) for combined CE + PE value to break even with `entry_total_prem`.
+    """
+    if cmp <= 0 or ce_k <= 0 or pe_k <= 0 or entry_total_prem <= 0:
+        return 0.0
+    # If result day IS expiry day (dte <= 1), time value collapses to ~0 (intrinsic breakeven)
+    t_post = 0.0 if dte <= 1 else ((dte - 1) / 365.0)
+
+    def _side_be(direction: int) -> float:
+        lo, hi = 0.0, 35.0
+        for _ in range(28):
+            mid = (lo + hi) / 2.0
+            s_new = cmp * (1.0 + direction * (mid / 100.0))
+            val = _bs_option_price(s_new, ce_k, t_post, post_iv, "CE") + _bs_option_price(s_new, pe_k, t_post, post_iv, "PE")
+            if val >= entry_total_prem:
+                hi = mid
+            else:
+                lo = mid
+        return hi
+
+    return round((_side_be(1) + _side_be(-1)) / 2.0, 2)
 
 
 def get_fno_strike_setup(cmp: float, vol: Dict[str, Any], symbol: str = "", tech: Optional[Dict[str, Any]] = None, dte_override: Optional[int] = None) -> Dict[str, Any]:
@@ -759,12 +851,24 @@ def get_fno_strike_setup(cmp: float, vol: Dict[str, Any], symbol: str = "", tech
     q_moves = vol.get('quarter_moves', [])
     avg_abs = vol.get('avg_abs_move', 2.0)
 
-    # 1. 1-Strike OTM Strangle Breakeven: exact expiry breakeven move % from real strikes + real combined premium
+    # 1. Result-Day Breakeven % (accounts for real NSE LTP, remaining DTE, and post-result IV crush)
     if is_live_nse and cmp > 0:
-        up_be = max(0.0, (float(otm_c) - cmp + otm_tot_prem) / cmp * 100.0)
-        dn_be = max(0.0, (cmp - float(otm_p) + otm_tot_prem) / cmp * 100.0)
-        strangle_be = round(max(up_be, dn_be), 2)
-        straddle_be = round((atm_tot_prem / cmp) * 100.0, 2)
+        dte_live = int(dte_override) if dte_override is not None else get_days_to_monthly_expiry()
+        if expiry_date and dte_override is None:
+            try:
+                exp_dt = dt_cls.strptime(expiry_date, "%d-%b-%Y").date()
+                dte_live = max(0, (exp_dt - dt_cls.now(timezone(timedelta(hours=5, minutes=30))).date()).days)
+            except Exception:
+                pass
+        nse_ivs = [
+            float((oc_rows.get(k) or {}).get(t, {}).get("impliedVolatility") or 0.0)
+            for k, t in ((k_atm, "CE"), (k_atm, "PE"), (k_otm_c, "CE"), (k_otm_p, "PE"))
+        ]
+        valid_ivs = [x for x in nse_ivs if x > 5.0]
+        pre_iv_est = (sum(valid_ivs) / len(valid_ivs) / 100.0) if valid_ivs else 0.30
+        post_iv_crushed = max(0.15, pre_iv_est * 0.78)
+        strangle_be = _solve_result_day_breakeven_pct(cmp, float(otm_c), float(otm_p), otm_tot_prem, dte_live, post_iv_crushed)
+        straddle_be = _solve_result_day_breakeven_pct(cmp, float(atm), float(atm), atm_tot_prem, dte_live, post_iv_crushed)
     else:
         strangle_be = round((step / cmp * 100) * 0.7 + 1.2, 2)
         straddle_be = 2.40
@@ -871,12 +975,13 @@ def get_fno_strike_setup(cmp: float, vol: Dict[str, Any], symbol: str = "", tech
         "verdict": pricing_verdict
     }
 
-    # Institutional PCR & Smart Money Key Levels (Floor / Ceiling / Max Pain)
-    pcr_analytics = get_institutional_pcr_analytics(cmp, vol, symbol, tech)
-    # IV, HV30, IV Percentile (IVP%), and IV-Based Breakeven Point (IVBP%)
-    iv_analytics = get_iv_analytics(symbol, cmp, chosen_be, avg_abs)
-    # DTE Strike Optimizer (Evaluates ATM vs 1-OTM vs 2-OTM across 4Q real moves at target DTE)
-    dte_optimizer = get_dte_optimal_strike(cmp, step, vol, iv_analytics, dte_override=dte_override)
+    # Institutional PCR & Smart Money Key Levels (Real NSE OI Floor / Ceiling / Max Pain)
+    pcr_analytics = get_institutional_pcr_analytics(cmp, vol, symbol, tech, oc_data=oc)
+    # IV, HV30, IV Percentile (IVP%), and IV-Based Breakeven Point (IVBP%) using Real NSE IV
+    iv_analytics = get_iv_analytics(symbol, cmp, chosen_be, avg_abs, oc_data=oc)
+    # DTE Strike Optimizer (Evaluates ATM vs 1-OTM vs 2-OTM using real NSE strikes & LTPs)
+    dte_eff = dte_live if is_live_nse else dte_override
+    dte_optimizer = get_dte_optimal_strike(cmp, step, vol, iv_analytics, dte_override=dte_eff, oc_data=oc)
 
     # 15-Second Live Broker Breakeven Check thresholds
     max_parity_prem = round(cmp * (avg_abs / 100.0), 1)
