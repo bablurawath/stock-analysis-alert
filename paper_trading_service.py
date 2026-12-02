@@ -10,6 +10,7 @@ from fno_service import (
     NSE_FNO_SYMBOLS,
     _bs_option_greeks,
     _bs_option_price,
+    fetch_live_nse_option_chain,
     get_days_to_monthly_expiry,
     get_fno_lot_size,
     get_iv_analytics,
@@ -158,11 +159,10 @@ def get_open_and_live_price(symbol: str) -> Dict[str, float]:
                 float(meta.get("regularMarketPrice") or (closes[-1] if closes else 0.0)),
                 2,
             )
+            # Only trust regularMarketOpen if it is > 0; otherwise fall back to latest bar open
+            raw_rm_open = meta.get("regularMarketOpen")
             open_price = round(
-                float(
-                    meta.get("regularMarketOpen")
-                    or (opens[-1] if opens else current_price)
-                ),
+                float(raw_rm_open if (raw_rm_open is not None and float(raw_rm_open) > 0) else (opens[-1] if opens else current_price)),
                 2,
             )
             prev_close = round(
@@ -449,18 +449,37 @@ def _select_optimal_option_contract(
     is_bearish: bool,
     item: Optional[Dict[str, Any]] = None,
     dte_days: Optional[int] = None,
+    oc_data: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
-    Evaluates 1-Strike ITM, ATM, 1-Strike OTM, and 2-Strike OTM using:
-    - Real IV %, HV30 %, IV Percentile (IVP %), and expected IV Crush %
-    - Exact Black-Scholes Greeks (Delta, Gamma, Theta/day, Vega)
-    - Days-to-Expiry (DTE) & catalyst-implied expected move %
-    Returns the risk-adjusted optimal strike for an Option Buyer (BUY CE / BUY PE).
+    Fetches the REAL live NSE Option Chain for `symbol` and evaluates only actual
+    listed strikes (1-ITM, ATM, 1-OTM, 2-OTM, 3-OTM) with real NSE LTP > 0.
+    Uses real NSE Implied Volatility, Black-Scholes Greeks (Delta, Gamma, Theta),
+    IV Percentile, and expected IV Crush % to pick the highest risk-adjusted ROI strike.
+    Returns {"unavailable": True} if live NSE option chain has no valid tradable strikes.
     """
     opt_type = "PE" if is_bearish else "CE"
-    step = get_strike_step(spot_price)
-    atm = int(round(spot_price / step) * step) if step >= 1 else round(spot_price / step) * step
+    oc = oc_data if oc_data is not None else fetch_live_nse_option_chain(symbol)
+    strikes = oc.get("strikes") or []
+    rows_by_strike = oc.get("rows_by_strike") or {}
+    if not strikes or not rows_by_strike:
+        return {"unavailable": True}
+
+    live_spot = float(oc.get("underlying_value") or spot_price or 0.0)
+    if live_spot <= 0:
+        return {"unavailable": True}
+
+    expiry_date = oc.get("expiry") or ""
     dte = max(1, int(dte_days if dte_days is not None else get_days_to_monthly_expiry()))
+    if expiry_date:
+        try:
+            exp_dt = datetime.strptime(expiry_date, "%d-%b-%Y").date()
+            dte = max(1, (exp_dt - get_ist_now().date()).days)
+        except Exception:
+            pass
+
+    # Find actual closest ATM index in NSE's listed strikes
+    atm_idx = min(range(len(strikes)), key=lambda i: abs(strikes[i] - live_spot))
 
     # Catalyst strength drives expected directional move %
     clf = (item or {}).get("classification", {})
@@ -474,56 +493,59 @@ def _select_optimal_option_contract(
     )
 
     base_move = 5.0 if is_explosive else 3.2
-    iv_info = get_iv_analytics(symbol, spot_price, chosen_be=0.0, avg_abs=base_move)
-    iv_pct = float(iv_info.get("iv_pct") or 32.0)
+    iv_info = get_iv_analytics(symbol, live_spot, chosen_be=0.0, avg_abs=base_move)
     hv30_pct = float(iv_info.get("hv30_pct") or 25.0)
     ivp_pct = int(iv_info.get("ivp_pct") or 50)
     iv_status = iv_info.get("status", "MODERATE_IV")
-
-    pre_iv = max(0.16, iv_pct / 100.0)
-    hv30 = max(0.14, hv30_pct / 100.0)
-    # Expected IV crush post-event: steeper when IVP is high (EXPENSIVE_IV)
-    if ivp_pct >= 70 or iv_status == "EXPENSIVE_IV":
-        post_iv = max(hv30, pre_iv * 0.72)
-    elif ivp_pct <= 45 or iv_status == "CHEAP_IV":
-        post_iv = max(hv30, pre_iv * 0.92)
-    else:
-        post_iv = max(hv30, pre_iv * 0.82)
-    iv_crush_pct = round(max(0.0, (1.0 - post_iv / pre_iv) * 100.0), 1)
-
     expected_move_pct = max(base_move, round(hv30_pct * (0.16 if is_explosive else 0.11), 1))
     hold_days = min(2, max(1, dte - 1))
     t_pre = dte / 365.0
     t_post = max(0.5, dte - hold_days) / 365.0
-    target_spot = spot_price * (1.0 - expected_move_pct / 100.0) if is_bearish else spot_price * (1.0 + expected_move_pct / 100.0)
+    target_spot = live_spot * (1.0 - expected_move_pct / 100.0) if is_bearish else live_spot * (1.0 + expected_move_pct / 100.0)
 
-    # Candidate strikes for CE (+step = OTM, -step = ITM) and PE (-step = OTM, +step = ITM)
+    # Offset in NSE strike list: for CE +1 is OTM, -1 is ITM; for PE -1 is OTM, +1 is ITM
     sign = -1 if is_bearish else 1
-    candidates = [
-        ("1-ITM", atm - sign * step),
-        ("ATM", atm),
-        ("1-OTM", atm + sign * step),
-        ("2-OTM", atm + sign * 2 * step),
+    tier_offsets = [
+        ("1-ITM", -sign),
+        ("ATM", 0),
+        ("1-OTM", sign),
+        ("2-OTM", 2 * sign),
     ]
     if is_explosive or dte <= 15:
-        candidates.append(("3-OTM", atm + sign * 3 * step))
+        tier_offsets.append(("3-OTM", 3 * sign))
 
     evaluated = []
-    for tier, raw_k in candidates:
-        k = int(raw_k) if step >= 1 else round(raw_k, 2)
-        if k <= 0:
+    for tier, offset in tier_offsets:
+        idx = atm_idx + offset
+        if idx < 0 or idx >= len(strikes):
             continue
-        entry_prem = _compute_option_premium(spot_price, k, opt_type, dte_days=dte, iv_sigma=pre_iv)
-        if entry_prem <= 0:
+        k_float = strikes[idx]
+        row = rows_by_strike.get(k_float) or {}
+        leg = row.get(opt_type) or {}
+        real_ltp = float(leg.get("lastPrice") or 0.0)
+        if real_ltp <= 0:
+            # Skip illiquid/untraded strikes with 0 LTP
             continue
-        greeks = _bs_option_greeks(spot_price, k, t_pre, pre_iv, opt_type)
-        abs_delta = abs(greeks["delta"])
-        theta_pct_day = round((abs(greeks["theta_daily"]) / entry_prem) * 100.0, 2)
-        exit_prem = max(0.05, round(_bs_option_price(target_spot, k, t_post, post_iv, opt_type), 2))
-        expected_roi_pct = round(((exit_prem - entry_prem) / entry_prem) * 100.0, 1)
 
-        # High-return buyer scoring: prioritize net expected ROI% & Gamma convexity after IV crush/theta,
-        # while avoiding dead far-OTM strikes (|delta| < 0.20)
+        k_disp = int(k_float) if float(k_float).is_integer() else k_float
+        nse_iv_pct = float(leg.get("impliedVolatility") or 0.0)
+        iv_pct = round(nse_iv_pct if nse_iv_pct > 5.0 else float(iv_info.get("iv_pct") or 32.0), 1)
+        pre_iv = max(0.12, iv_pct / 100.0)
+        hv30 = max(0.12, hv30_pct / 100.0)
+        if ivp_pct >= 70 or iv_status == "EXPENSIVE_IV":
+            post_iv = max(hv30, pre_iv * 0.72)
+        elif ivp_pct <= 45 or iv_status == "CHEAP_IV":
+            post_iv = max(hv30, pre_iv * 0.92)
+        else:
+            post_iv = max(hv30, pre_iv * 0.82)
+        iv_crush_pct = round(max(0.0, (1.0 - post_iv / pre_iv) * 100.0), 1)
+
+        greeks = _bs_option_greeks(live_spot, k_float, t_pre, pre_iv, opt_type)
+        abs_delta = abs(greeks["delta"])
+        theta_pct_day = round((abs(greeks["theta_daily"]) / real_ltp) * 100.0, 2)
+        exit_prem = max(0.05, round(_bs_option_price(target_spot, k_float, t_post, post_iv, opt_type), 2))
+        expected_roi_pct = round(((exit_prem - real_ltp) / real_ltp) * 100.0, 1)
+
         delta_penalty = 0.0 if abs_delta >= 0.20 else (0.20 - abs_delta) * 160.0
         crush_penalty = (iv_crush_pct * 0.15) if tier in ("1-OTM", "2-OTM", "3-OTM") and ivp_pct >= 75 and expected_roi_pct < 35 else 0.0
         high_roi_bonus = 15.0 if expected_roi_pct >= 45.0 else (8.0 if expected_roi_pct >= 30.0 else 0.0)
@@ -531,43 +553,44 @@ def _select_optimal_option_contract(
 
         evaluated.append({
             "tier": tier,
-            "strike": k,
+            "strike": k_disp,
+            "strike_float": k_float,
             "opt_type": opt_type,
-            "entry_prem": entry_prem,
+            "entry_prem": round(real_ltp, 2),
+            "iv_pct": iv_pct,
+            "iv_sigma": round(pre_iv, 4),
+            "iv_crush_pct": iv_crush_pct,
             "greeks": greeks,
             "theta_pct_day": theta_pct_day,
             "expected_roi_pct": expected_roi_pct,
+            "oi": int(leg.get("openInterest") or 0),
             "score": round(score, 2),
         })
 
-    best = max(evaluated, key=lambda x: x["score"]) if evaluated else {
-        "tier": "ATM",
-        "strike": atm,
-        "opt_type": opt_type,
-        "entry_prem": _compute_option_premium(spot_price, atm, opt_type, dte_days=dte, iv_sigma=pre_iv),
-        "greeks": _bs_option_greeks(spot_price, atm, t_pre, pre_iv, opt_type),
-        "theta_pct_day": 0.0,
-        "expected_roi_pct": 0.0,
-        "score": 0.0,
-    }
+    if not evaluated:
+        return {"unavailable": True}
 
+    best = max(evaluated, key=lambda x: x["score"])
     g = best["greeks"]
     reason = (
-        f"Auto-picked {best['tier']} ({best['strike']} {opt_type}) | "
+        f"NSE Live {best['tier']} ({best['strike']} {opt_type} @ ₹{best['entry_prem']}) | "
         f"Δ {g['delta']}, Γ {g['gamma']}, Θ ₹{g['theta_daily']}/d ({best['theta_pct_day']}%/d) | "
-        f"IV {iv_pct}% (IVP {ivp_pct}%, Crush -{iv_crush_pct}%) | {dte} DTE | Est ROI +{best['expected_roi_pct']}%"
+        f"NSE IV {best['iv_pct']}% (IVP {ivp_pct}%, Crush -{best['iv_crush_pct']}%) | {dte} DTE | Est ROI +{best['expected_roi_pct']}%"
     )
     return {
+        "unavailable": False,
         "option_type": opt_type,
         "strike": best["strike"],
         "strike_tier": best["tier"],
+        "expiry_date": expiry_date,
         "expiry_dte": dte,
-        "iv_sigma": round(pre_iv, 4),
-        "iv_pct": iv_pct,
+        "spot_live": round(live_spot, 2),
+        "iv_sigma": best["iv_sigma"],
+        "iv_pct": best["iv_pct"],
         "hv30_pct": hv30_pct,
         "ivp_pct": ivp_pct,
         "iv_status": iv_status,
-        "iv_crush_pct": iv_crush_pct,
+        "iv_crush_pct": best["iv_crush_pct"],
         "entry_prem": best["entry_prem"],
         "delta": g["delta"],
         "gamma": g["gamma"],
@@ -618,26 +641,31 @@ def _build_trade_from_catalyst(
         instrument = "OPTIONS"
         side = "LONG"  # Option Buyer: always BUY CE (bullish) or BUY PE (bearish)
         opt_sel = _select_optimal_option_contract(sym, exec_price, is_bearish, item=item)
+        if opt_sel.get("unavailable"):
+            return None
         opt_type = opt_sel["option_type"]
         strike = opt_sel["strike"]
         dte = opt_sel["expiry_dte"]
         iv_sigma = opt_sel["iv_sigma"]
         entry_premium = opt_sel["entry_prem"]
-        curr_premium = _compute_option_premium(current_price, strike, opt_type, dte_days=dte, iv_sigma=iv_sigma)
+        curr_premium = entry_premium
+        spot_live = opt_sel.get("spot_live") or exec_price
 
-        lot_size = get_fno_lot_size(sym, exec_price)
+        lot_size = get_fno_lot_size(sym, spot_live)
         if lot_size <= 0:
-            lot_size = max(1, int(round(50000 / exec_price)))
+            lot_size = max(1, int(round(50000 / spot_live)))
         lots = 1
         quantity = lot_size * lots
         notional_value = round(entry_premium * quantity, 2)
         est_margin = notional_value  # Option buyer pays 100% of premium upfront
-        entry_note = f"Bought {strike} {opt_type} ({opt_sel['strike_tier']}) {exec_label}"
+        entry_note = f"Bought {strike} {opt_type} ({opt_sel['strike_tier']}) @ NSE LTP ₹{entry_premium}"
         extra_fields = {
             "option_type": opt_type,
             "strike": strike,
             "strike_tier": opt_sel["strike_tier"],
+            "expiry_date": opt_sel.get("expiry_date", ""),
             "expiry_dte": dte,
+            "price_source": "NSE_LIVE_OC",
             "iv_sigma": iv_sigma,
             "iv_pct": opt_sel["iv_pct"],
             "hv30_pct": opt_sel["hv30_pct"],
@@ -651,8 +679,8 @@ def _build_trade_from_catalyst(
             "vega_1pct": opt_sel["vega_1pct"],
             "expected_roi_pct": opt_sel["expected_roi_pct"],
             "strike_reason": opt_sel["strike_reason"],
-            "spot_entry": round(exec_price, 2),
-            "spot_current": round(current_price, 2),
+            "spot_entry": round(spot_live, 2),
+            "spot_current": round(spot_live, 2),
         }
         entry_price_val = entry_premium
         current_price_val = curr_premium
@@ -722,7 +750,25 @@ def _build_trade_from_catalyst(
     return trade_obj
 
 
-def _enrich_live_pnl(trade: Dict[str, Any], live_price_map: Dict[str, Dict[str, float]]) -> Dict[str, Any]:
+def _lookup_live_option_leg(oc_data: Dict[str, Any], strike: float, opt_type: str) -> Dict[str, Any]:
+    """Looks up the exact live NSE Option Chain leg for (strike, opt_type)."""
+    rows = oc_data.get("rows_by_strike") or {}
+    row = rows.get(float(strike))
+    if row is None:
+        for k, v in rows.items():
+            if abs(float(k) - float(strike)) < 0.01:
+                row = v
+                break
+    if not row:
+        return {}
+    return row.get(opt_type) or {}
+
+
+def _enrich_live_pnl(
+    trade: Dict[str, Any],
+    live_price_map: Dict[str, Dict[str, float]],
+    live_oc_map: Optional[Dict[str, Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
     t = dict(trade)
     sym = t.get("symbol", "")
     entry = float(t.get("entry_price") or 0.0)
@@ -732,21 +778,19 @@ def _enrich_live_pnl(trade: Dict[str, Any], live_price_map: Dict[str, Dict[str, 
     status = t.get("status", "OPEN")
 
     is_options = t.get("instrument") == "OPTIONS" or t.get("mode") == "options"
+    oc_data = (live_oc_map or {}).get(sym) or {}
 
     if status == "PENDING_OPEN":
         pinfo = live_price_map.get(sym, {})
         if pinfo.get("chart_closes"):
             t["chart_closes"] = pinfo["chart_closes"]
         if is_options:
-            spot_cmp = float(pinfo.get("current_price") or t.get("spot_current") or t.get("spot_entry") or 0.0)
-            t["spot_current"] = round(spot_cmp, 2)
-            cmp = _compute_option_premium(
-                spot_cmp,
-                float(t.get("strike") or 0.0),
-                t.get("option_type", "CE"),
-                dte_days=t.get("expiry_dte"),
-                iv_sigma=float(t.get("iv_sigma") or 0.32),
-            ) or entry
+            leg = _lookup_live_option_leg(oc_data, float(t.get("strike") or 0.0), t.get("option_type", "CE"))
+            real_ltp = float(leg.get("lastPrice") or 0.0)
+            spot_cmp = float(oc_data.get("underlying_value") or pinfo.get("current_price") or t.get("spot_current") or t.get("spot_entry") or 0.0)
+            if spot_cmp > 0:
+                t["spot_current"] = round(spot_cmp, 2)
+            cmp = round(real_ltp, 2) if real_ltp > 0 else float(t.get("current_price") or entry)
         else:
             cmp = float(pinfo.get("current_price") or t.get("current_price") or entry)
         t["current_price"] = round(cmp, 2)
@@ -764,24 +808,26 @@ def _enrich_live_pnl(trade: Dict[str, Any], live_price_map: Dict[str, Dict[str, 
         if pinfo.get("chart_closes"):
             t["chart_closes"] = pinfo["chart_closes"]
         if is_options:
-            spot_cmp = float(pinfo.get("current_price") or t.get("spot_current") or t.get("spot_entry") or 0.0)
-            t["spot_current"] = round(spot_cmp, 2)
+            leg = _lookup_live_option_leg(oc_data, float(t.get("strike") or 0.0), t.get("option_type", "CE"))
+            real_ltp = float(leg.get("lastPrice") or 0.0)
+            spot_cmp = float(oc_data.get("underlying_value") or pinfo.get("current_price") or t.get("spot_current") or t.get("spot_entry") or 0.0)
+            if spot_cmp > 0:
+                t["spot_current"] = round(spot_cmp, 2)
+            # Use ONLY real NSE Option Chain LTP; never overwrite with a guessed BS price
+            cmp = round(real_ltp, 2) if real_ltp > 0 else float(t.get("current_price") or entry)
+            nse_iv = float(leg.get("impliedVolatility") or 0.0)
+            iv_sig = (nse_iv / 100.0) if nse_iv > 5.0 else float(t.get("iv_sigma") or 0.32)
             live_dte = get_days_to_monthly_expiry()
-            iv_sig = float(t.get("iv_sigma") or 0.32)
             strike_val = float(t.get("strike") or 0.0)
             opt_t = t.get("option_type", "CE")
-            cmp = _compute_option_premium(
-                spot_cmp,
-                strike_val,
-                opt_t,
-                dte_days=live_dte,
-                iv_sigma=iv_sig,
-            ) or float(t.get("current_price") or entry)
-            live_g = _bs_option_greeks(spot_cmp, strike_val, max(1, live_dte) / 365.0, iv_sig, opt_t)
-            t["delta"] = live_g["delta"]
-            t["gamma"] = live_g["gamma"]
-            t["theta_daily"] = live_g["theta_daily"]
-            t["vega_1pct"] = live_g["vega_1pct"]
+            if spot_cmp > 0 and strike_val > 0:
+                live_g = _bs_option_greeks(spot_cmp, strike_val, max(1, live_dte) / 365.0, iv_sig, opt_t)
+                t["delta"] = live_g["delta"]
+                t["gamma"] = live_g["gamma"]
+                t["theta_daily"] = live_g["theta_daily"]
+                t["vega_1pct"] = live_g["vega_1pct"]
+                if nse_iv > 5.0:
+                    t["iv_pct"] = round(nse_iv, 1)
         else:
             cmp = float(pinfo.get("current_price") or t.get("current_price") or entry)
         pnl = (cmp - entry) * qty if side == "LONG" else (entry - cmp) * qty
@@ -803,16 +849,24 @@ def _enrich_live_pnl(trade: Dict[str, Any], live_price_map: Dict[str, Dict[str, 
 
 def auto_pick_and_buy_top5(mode: str = "fno", force_refresh: bool = True) -> Dict[str, Any]:
     """
-    Picks top 5 stocks from yesterday & today's news and opens paper trades
-    at today's market opening price.
+    Picks top 5 stocks from yesterday & today's news and opens paper trades.
+    Preserves any already-OPEN trades for today so morning entry_price is NEVER overwritten.
     """
     mode = _normalize_mode(mode)
     now_ist = get_ist_now()
     today_str = now_ist.strftime("%Y-%m-%d")
     market = get_market_status(now_ist)
 
+    store = _load_paper_store()
+    existing_bucket = store.get(mode) or _empty_bucket()
+    existing_open: List[Dict[str, Any]] = []
+    if existing_bucket.get("trade_date") == today_str:
+        existing_open = [t for t in existing_bucket.get("trades", []) if t.get("status") == "OPEN"]
+    if len(existing_open) >= 5:
+        return get_paper_portfolio(mode=mode, auto_create=False)
+
     picks = select_top5_news_stocks(mode=mode, force_refresh=force_refresh)
-    if not picks:
+    if not picks and not existing_open:
         return {
             "status": "NO_NEWS",
             "mode": mode,
@@ -820,24 +874,30 @@ def auto_pick_and_buy_top5(mode: str = "fno", force_refresh: bool = True) -> Dic
             "message": "No news catalysts found for yesterday or today.",
             "summary": {},
             "trades": [],
-            "closed_trades": [],
+            "closed_trades": existing_bucket.get("closed_trades", []),
         }
 
-    symbols = [(p.get("symbol") or "").strip().upper() for p in picks]
-    price_map: Dict[str, Dict[str, float]] = {}
-    with ThreadPoolExecutor(max_workers=5) as ex:
-        results = list(ex.map(get_open_and_live_price, symbols))
-        for sym, info in zip(symbols, results):
-            price_map[sym] = info
+    existing_syms = {t.get("symbol") for t in existing_open}
+    filtered_picks = [p for p in picks if (p.get("symbol") or "").strip().upper() not in existing_syms]
+    slots_needed = max(0, 5 - len(existing_open))
 
-    new_trades: List[Dict[str, Any]] = []
-    for item in picks:
+    symbols = [(p.get("symbol") or "").strip().upper() for p in filtered_picks]
+    price_map: Dict[str, Dict[str, float]] = {}
+    if symbols:
+        with ThreadPoolExecutor(max_workers=5) as ex:
+            results = list(ex.map(get_open_and_live_price, symbols))
+            for sym, info in zip(symbols, results):
+                price_map[sym] = info
+
+    new_trades: List[Dict[str, Any]] = list(existing_open)
+    for item in filtered_picks:
+        if len(new_trades) >= len(existing_open) + slots_needed:
+            break
         sym = (item.get("symbol") or "").strip().upper()
         built = _build_trade_from_catalyst(item, price_map.get(sym, {}), today_str, mode=mode, market=market)
         if built:
             new_trades.append(built)
 
-    store = _load_paper_store()
     store[mode]["trade_date"] = today_str
     store[mode]["trades"] = new_trades
     _save_paper_store(store)
@@ -862,16 +922,22 @@ def get_paper_portfolio(mode: str = "fno", auto_create: bool = True) -> Dict[str
 
     active_symbols = list({t["symbol"] for t in trades if t.get("status") in ("OPEN", "PENDING_OPEN")})
     live_map: Dict[str, Dict[str, float]] = {}
+    live_oc_map: Dict[str, Dict[str, Any]] = {}
     if active_symbols:
         with ThreadPoolExecutor(max_workers=5) as ex:
             results = list(ex.map(get_open_and_live_price, active_symbols))
             for sym, info in zip(active_symbols, results):
                 live_map[sym] = info
+        if mode == "options":
+            with ThreadPoolExecutor(max_workers=5) as ex:
+                oc_results = list(ex.map(fetch_live_nse_option_chain, active_symbols))
+                for sym, oc_info in zip(active_symbols, oc_results):
+                    live_oc_map[sym] = oc_info
 
     # If market is now open:
     # - If trades were queued on a PREVIOUS day (trade_date < today_str) and never opened,
     #   re-pick fresh Top 5 so overnight & morning news are included!
-    # - If trades were queued TODAY pre-market (trade_date == today_str), execute them at real open/LTP.
+    # - If trades were queued TODAY pre-market (trade_date == today_str), execute them at real 09:15 AM open (locked).
     if market.get("is_open"):
         all_pending_from_prev_day = (
             bool(trades)
@@ -887,20 +953,26 @@ def get_paper_portfolio(mode: str = "fno", auto_create: bool = True) -> Dict[str
                 pinfo = live_map.get(t["symbol"], {})
                 real_open = pinfo.get("open_price") or pinfo.get("current_price") or t.get("spot_entry") or t.get("entry_price") or 0.0
                 real_live = pinfo.get("current_price") or real_open
+                # Zero-hindsight execution: use real_open only during 09:15-09:20 opening window;
+                # if executed after 09:20, use real_live at the exact time of execution (₹0 starting P&L).
                 exec_spot = real_open if (market.get("is_opening_window") and real_open > 0) else real_live
                 if exec_spot > 0:
                     if mode == "options":
+                        oc_info = live_oc_map.get(t["symbol"]) or fetch_live_nse_option_chain(t["symbol"])
                         is_bear = (t.get("option_type", "CE") == "PE")
-                        opt_sel = _select_optimal_option_contract(t["symbol"], exec_spot, is_bear)
+                        opt_sel = _select_optimal_option_contract(t["symbol"], exec_spot, is_bear, oc_data=oc_info)
+                        if opt_sel.get("unavailable"):
+                            continue
                         opt_type = opt_sel["option_type"]
                         strike = opt_sel["strike"]
                         dte = opt_sel["expiry_dte"]
                         iv_sigma = opt_sel["iv_sigma"]
                         entry_prem = opt_sel["entry_prem"]
-                        curr_prem = _compute_option_premium(real_live, strike, opt_type, dte_days=dte, iv_sigma=iv_sigma)
                         t["strike"] = strike
                         t["strike_tier"] = opt_sel["strike_tier"]
+                        t["expiry_date"] = opt_sel.get("expiry_date", "")
                         t["expiry_dte"] = dte
+                        t["price_source"] = "NSE_LIVE_OC"
                         t["iv_sigma"] = iv_sigma
                         t["iv_pct"] = opt_sel["iv_pct"]
                         t["ivp_pct"] = opt_sel["ivp_pct"]
@@ -911,11 +983,11 @@ def get_paper_portfolio(mode: str = "fno", auto_create: bool = True) -> Dict[str
                         t["theta_pct_day"] = opt_sel["theta_pct_day"]
                         t["expected_roi_pct"] = opt_sel["expected_roi_pct"]
                         t["strike_reason"] = opt_sel["strike_reason"]
-                        t["spot_entry"] = round(float(exec_spot), 2)
-                        t["spot_current"] = round(float(real_live), 2)
+                        t["spot_entry"] = round(float(opt_sel.get("spot_live") or exec_spot), 2)
+                        t["spot_current"] = round(float(opt_sel.get("spot_live") or real_live), 2)
                         t["entry_price"] = entry_prem
-                        t["current_price"] = curr_prem
-                        t["entry_note"] = f"Bought {strike} {opt_type} ({opt_sel['strike_tier']}) {'at 09:15 AM Open' if market.get('is_opening_window') else 'at Live Market Price'}"
+                        t["current_price"] = entry_prem
+                        t["entry_note"] = f"Bought {strike} {opt_type} ({opt_sel['strike_tier']}) @ NSE LTP ₹{entry_prem}"
                     else:
                         t["entry_price"] = round(float(exec_spot), 2)
                         t["current_price"] = round(float(real_live), 2)
@@ -930,7 +1002,7 @@ def get_paper_portfolio(mode: str = "fno", auto_create: bool = True) -> Dict[str
             store[mode]["trades"] = trades
             _save_paper_store(store)
 
-    enriched_trades = [_enrich_live_pnl(t, live_map) for t in trades]
+    enriched_trades = [_enrich_live_pnl(t, live_map, live_oc_map=live_oc_map) for t in trades]
     enriched_closed = [_enrich_live_pnl(t, {}) for t in closed_trades]
 
     unrealized_pnl = round(sum(t["pnl"] for t in enriched_trades if t.get("status") == "OPEN"), 2)
@@ -1010,18 +1082,15 @@ def close_paper_trade(trade_id: str, mode: str = "fno") -> Dict[str, Any]:
             if t.get("status") == "PENDING_OPEN":
                 bucket["trades"].pop(idx)
                 break
-            pinfo = get_open_and_live_price(t["symbol"])
             if mode == "options" or t.get("instrument") == "OPTIONS":
-                spot_exit = pinfo.get("current_price") or float(t.get("spot_current") or t.get("spot_entry") or 0.0)
-                t["spot_current"] = round(spot_exit, 2)
-                exit_price = _compute_option_premium(
-                    spot_exit,
-                    float(t.get("strike") or 0.0),
-                    t.get("option_type", "CE"),
-                    dte_days=get_days_to_monthly_expiry(),
-                    iv_sigma=float(t.get("iv_sigma") or 0.32),
-                ) or float(t.get("current_price") or t.get("entry_price") or 0.0)
+                oc_info = fetch_live_nse_option_chain(t["symbol"], expiry=t.get("expiry_date") or None)
+                leg = _lookup_live_option_leg(oc_info, float(t.get("strike") or 0.0), t.get("option_type", "CE"))
+                real_ltp = float(leg.get("lastPrice") or 0.0)
+                if oc_info.get("underlying_value"):
+                    t["spot_current"] = round(float(oc_info["underlying_value"]), 2)
+                exit_price = round(real_ltp, 2) if real_ltp > 0 else float(t.get("current_price") or t.get("entry_price") or 0.0)
             else:
+                pinfo = get_open_and_live_price(t["symbol"])
                 exit_price = pinfo.get("current_price") or float(t.get("current_price") or t.get("entry_price") or 0.0)
             entry = float(t.get("entry_price") or 0.0)
             qty = int(t.get("quantity") or 0)

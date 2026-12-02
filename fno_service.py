@@ -131,6 +131,103 @@ CACHE_TTL = 300  # 5 minutes
 # In-memory cache for earnings volatility
 _EARNINGS_VOL_CACHE: Dict[str, Any] = {}
 
+# Live NSE Option Chain cache (short TTL = 25s)
+_NSE_OC_CACHE: Dict[str, Any] = {}
+_NSE_OC_SESSION: Optional[requests.Session] = None
+_NSE_OC_SESSION_TS: float = 0.0
+
+
+def _get_nse_option_session() -> requests.Session:
+    """Returns a cookie-primed requests.Session for NSE India Option Chain APIs."""
+    global _NSE_OC_SESSION, _NSE_OC_SESSION_TS
+    now_ts = time.time()
+    if _NSE_OC_SESSION is None or (now_ts - _NSE_OC_SESSION_TS) > 240:
+        sess = requests.Session()
+        sess.headers.update({
+            "User-Agent": NSE_HEADERS["User-Agent"],
+            "Accept": "application/json, text/plain, */*",
+            "Accept-Language": "en-US,en;q=0.9",
+            "Referer": "https://www.nseindia.com/option-chain",
+        })
+        try:
+            sess.get("https://www.nseindia.com/option-chain", verify=False, timeout=8)
+        except Exception:
+            pass
+        _NSE_OC_SESSION = sess
+        _NSE_OC_SESSION_TS = now_ts
+    return _NSE_OC_SESSION
+
+
+def fetch_live_nse_option_chain(symbol: str, expiry: Optional[str] = None) -> Dict[str, Any]:
+    """
+    Fetches the REAL live NSE Option Chain for an equity F&O symbol using
+    option-chain-contract-info + option-chain-v3.
+    Returns {symbol, expiry, underlying_value, strikes: [...], rows_by_strike: {strike: {...}}}
+    or {} if unavailable.
+    """
+    clean_sym = (symbol or "").strip().upper().replace(".NS", "")
+    if not clean_sym:
+        return {}
+    encoded_sym = clean_sym.replace("&", "%26")
+    cache_key = f"{clean_sym}_{expiry or 'NEAR'}"
+    now_ts = time.time()
+    if cache_key in _NSE_OC_CACHE:
+        c_ts, c_data = _NSE_OC_CACHE[cache_key]
+        if now_ts - c_ts < 25:
+            return c_data
+
+    for attempt in range(2):
+        try:
+            sess = _get_nse_option_session()
+            if not expiry:
+                ci_url = f"https://www.nseindia.com/api/option-chain-contract-info?symbol={encoded_sym}"
+                ci_res = sess.get(ci_url, verify=False, timeout=8)
+                if ci_res.status_code != 200 or not ci_res.text.strip():
+                    raise ValueError("Empty contract-info")
+                ci_json = ci_res.json()
+                expiries = ci_json.get("expiryDates") or []
+                if not expiries:
+                    return {}
+                expiry = expiries[0]
+
+            oc_url = f"https://www.nseindia.com/api/option-chain-v3?type=Equities&symbol={encoded_sym}&expiry={expiry}"
+            oc_res = sess.get(oc_url, verify=False, timeout=10)
+            if oc_res.status_code != 200 or not oc_res.text.strip():
+                raise ValueError("Empty option-chain-v3")
+            records = (oc_res.json() or {}).get("records") or {}
+            raw_rows = records.get("data") or []
+            spot = float(records.get("underlyingValue") or 0.0)
+            if not raw_rows or spot <= 0:
+                raise ValueError("Missing rows/spot")
+
+            rows_by_strike: Dict[float, Dict[str, Any]] = {}
+            for row in raw_rows:
+                sp = row.get("strikePrice")
+                if sp is None:
+                    continue
+                k = float(sp)
+                rows_by_strike[k] = {
+                    "strike": int(k) if k.is_integer() else k,
+                    "CE": row.get("CE") or {},
+                    "PE": row.get("PE") or {},
+                }
+
+            result = {
+                "symbol": clean_sym,
+                "expiry": expiry,
+                "underlying_value": round(spot, 2),
+                "strikes": sorted(rows_by_strike.keys()),
+                "rows_by_strike": rows_by_strike,
+            }
+            _NSE_OC_CACHE[cache_key] = (now_ts, result)
+            return result
+        except Exception:
+            # Force session refresh on retry
+            global _NSE_OC_SESSION_TS
+            _NSE_OC_SESSION_TS = 0.0
+            continue
+    return {}
+
 def get_strike_step(price: float) -> float:
     """Standard NSE Equity Derivative Option Strike Step Intervals."""
     if price < 25: return 0.5
