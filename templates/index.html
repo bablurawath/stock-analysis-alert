@@ -123,7 +123,7 @@
     </noscript>
 
     <script type="text/babel">
-        const { useState, useEffect, useMemo } = React;
+        const { useState, useEffect, useMemo, useRef } = React;
         const APP_TITLE = "STOCK MARKET ALERT";
 
         // ====================================================================
@@ -3399,6 +3399,8 @@
         // 5. MAIN APP COMPONENT
         // ====================================================================
         function App() {
+            const mainContentRef = useRef(null);
+            const hasMountedRef = useRef(false);
             const [items, setItems] = useState([]);
             const [fnoResults, setFnoResults] = useState([]);
             const [accumulationStocks, setAccumulationStocks] = useState([]);
@@ -3514,6 +3516,16 @@
                     fetchPaperPortfolio(mode);
                 }, 30000);
                 return () => clearInterval(timer);
+            }, [activeFilter]);
+
+            useEffect(() => {
+                if (!hasMountedRef.current) {
+                    hasMountedRef.current = true;
+                    return;
+                }
+                requestAnimationFrame(() => {
+                    mainContentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                });
             }, [activeFilter]);
 
             const handleBroadcastTodayAndTomorrow = async () => {
@@ -3836,9 +3848,9 @@
                 <div className="flex-1 flex flex-col">
                     <Navbar
                         activeFilter={activeFilter}
-                        onSelectFnoPaper={() => { setActiveFilter('FNO_PAPER_TRADING'); fetchPaperPortfolio('fno'); }}
-                        onSelectOptionsPaper={() => { setActiveFilter('OPTIONS_PAPER_TRADING'); fetchPaperPortfolio('options'); }}
-                        onSelectStockPaper={() => { setActiveFilter('STOCK_PAPER_TRADING'); fetchPaperPortfolio('stock'); }}
+                        onSelectFnoPaper={() => { setActiveFilter('FNO_PAPER_TRADING'); fetchPaperPortfolio('fno'); requestAnimationFrame(() => mainContentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }}
+                        onSelectOptionsPaper={() => { setActiveFilter('OPTIONS_PAPER_TRADING'); fetchPaperPortfolio('options'); requestAnimationFrame(() => mainContentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }}
+                        onSelectStockPaper={() => { setActiveFilter('STOCK_PAPER_TRADING'); fetchPaperPortfolio('stock'); requestAnimationFrame(() => mainContentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }}
                     />
                     <StatsBanner
                         activeFilter={activeFilter}
@@ -4360,7 +4372,7 @@
                         )}
                     </section>
 
-                    <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-16 flex-1 w-full">
+                    <main ref={mainContentRef} className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-16 flex-1 w-full scroll-mt-20">
                         {activeFilter === 'FNO_3DAY_IV' ? (
                             <Upcoming3DayIvView
                                 data={upcoming3DayData}
