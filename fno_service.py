@@ -684,30 +684,94 @@ def get_fno_strike_setup(cmp: float, vol: Dict[str, Any], symbol: str = "", tech
     atm = int(round(cmp / step) * step) if step >= 1 else round(cmp / step) * step
     otm_c = int(atm + step) if step >= 1 else atm + step
     otm_p = int(atm - step) if step >= 1 else atm - step
-    
+
     lot_size = get_fno_lot_size(symbol, cmp)
 
-    # Estimate pre-earnings option premiums based on implied volatility & empirical data
-    # 1-Strike OTM Strangle: combined premium is ~2.4% of CMP (1.3% CE + 1.1% PE)
-    otm_ce_prem = round(cmp * 0.013, 1) if cmp >= 100 else round(cmp * 0.015, 2)
-    otm_pe_prem = round(cmp * 0.011, 1) if cmp >= 100 else round(cmp * 0.013, 2)
-    otm_tot_prem = round(otm_ce_prem + otm_pe_prem, 1)
+    # Try REAL live NSE Option Chain first (actual listed strikes, real LTP, OI & Bid-Ask spread)
+    is_live_nse = False
+    price_source = "ESTIMATED_FALLBACK"
+    expiry_date = ""
+    liquidity_ok = True
+    liquidity_note = "Estimated (Live NSE Option Chain unavailable)"
+    max_spread_pct = 0.0
+    min_leg_oi = 0
 
-    # ATM Straddle: combined premium is ~3.1% of CMP (1.6% CE + 1.5% PE)
-    atm_ce_prem = round(cmp * 0.016, 1) if cmp >= 100 else round(cmp * 0.018, 2)
-    atm_pe_prem = round(cmp * 0.015, 1) if cmp >= 100 else round(cmp * 0.017, 2)
-    atm_tot_prem = round(atm_ce_prem + atm_pe_prem, 1)
+    otm_ce_prem = 0.0
+    otm_pe_prem = 0.0
+    atm_ce_prem = 0.0
+    atm_pe_prem = 0.0
+
+    oc = fetch_live_nse_option_chain(symbol) if symbol else {}
+    oc_strikes = oc.get("strikes") or []
+    oc_rows = oc.get("rows_by_strike") or {}
+    if oc_strikes and oc_rows:
+        ref_spot = float(oc.get("underlying_value") or cmp)
+        atm_idx = min(range(len(oc_strikes)), key=lambda i: abs(oc_strikes[i] - ref_spot))
+        k_atm = oc_strikes[atm_idx]
+        k_otm_c = oc_strikes[min(len(oc_strikes) - 1, atm_idx + 1)]
+        k_otm_p = oc_strikes[max(0, atm_idx - 1)]
+
+        atm = int(k_atm) if float(k_atm).is_integer() else k_atm
+        otm_c = int(k_otm_c) if float(k_otm_c).is_integer() else k_otm_c
+        otm_p = int(k_otm_p) if float(k_otm_p).is_integer() else k_otm_p
+        if abs(k_otm_c - k_atm) > 0:
+            step = round(abs(k_otm_c - k_atm), 2)
+
+        def _leg_stats(k_val: float, opt_t: str) -> tuple:
+            leg = (oc_rows.get(k_val) or {}).get(opt_t) or {}
+            ltp = float(leg.get("lastPrice") or 0.0)
+            bid = float(leg.get("buyPrice1") or 0.0)
+            ask = float(leg.get("sellPrice1") or 0.0)
+            oi = int(leg.get("openInterest") or 0)
+            if ltp <= 0 and bid > 0 and ask > 0:
+                ltp = round((bid + ask) / 2.0, 2)
+            spread = round(((ask - bid) / ltp) * 100.0, 1) if (ltp > 0 and bid > 0 and ask > 0 and ask >= bid) else 0.0
+            return round(ltp, 2), oi, spread
+
+        atm_ce_prem, atm_ce_oi, atm_ce_sp = _leg_stats(k_atm, "CE")
+        atm_pe_prem, atm_pe_oi, atm_pe_sp = _leg_stats(k_atm, "PE")
+        otm_ce_prem, otm_ce_oi, otm_ce_sp = _leg_stats(k_otm_c, "CE")
+        otm_pe_prem, otm_pe_oi, otm_pe_sp = _leg_stats(k_otm_p, "PE")
+
+        if otm_ce_prem > 0 and otm_pe_prem > 0 and atm_ce_prem > 0 and atm_pe_prem > 0:
+            is_live_nse = True
+            price_source = "NSE_LIVE_OC"
+            expiry_date = oc.get("expiry") or ""
+            min_leg_oi = min(otm_ce_oi, otm_pe_oi, atm_ce_oi, atm_pe_oi)
+            max_spread_pct = max(otm_ce_sp, otm_pe_sp, atm_ce_sp, atm_pe_sp)
+            if max_spread_pct > 8.0 or (min_leg_oi == 0 and otm_ce_oi + otm_pe_oi == 0):
+                liquidity_ok = False
+                liquidity_note = f"⚠️ Low Liquidity / Wide Spread (Min OI {min_leg_oi}, Max Spread {max_spread_pct}%)"
+            else:
+                liquidity_ok = True
+                liquidity_note = f"✅ Liquid NSE Chain (Min OI {min_leg_oi}, Spread {max_spread_pct}%)"
+
+    if not is_live_nse:
+        # Fallback only if NSE live option chain is temporarily unreachable
+        otm_ce_prem = round(cmp * 0.013, 1) if cmp >= 100 else round(cmp * 0.015, 2)
+        otm_pe_prem = round(cmp * 0.011, 1) if cmp >= 100 else round(cmp * 0.013, 2)
+        atm_ce_prem = round(cmp * 0.016, 1) if cmp >= 100 else round(cmp * 0.018, 2)
+        atm_pe_prem = round(cmp * 0.015, 1) if cmp >= 100 else round(cmp * 0.017, 2)
+
+    otm_tot_prem = round(otm_ce_prem + otm_pe_prem, 2)
+    atm_tot_prem = round(atm_ce_prem + atm_pe_prem, 2)
 
     q_moves = vol.get('quarter_moves', [])
     avg_abs = vol.get('avg_abs_move', 2.0)
-    
-    # 1. 1-Strike OTM Strangle Breakeven (~step/cmp + 1.2% premium)
-    strangle_be = round((step / cmp * 100) * 0.7 + 1.2, 2)
+
+    # 1. 1-Strike OTM Strangle Breakeven: exact expiry breakeven move % from real strikes + real combined premium
+    if is_live_nse and cmp > 0:
+        up_be = max(0.0, (float(otm_c) - cmp + otm_tot_prem) / cmp * 100.0)
+        dn_be = max(0.0, (cmp - float(otm_p) + otm_tot_prem) / cmp * 100.0)
+        strangle_be = round(max(up_be, dn_be), 2)
+        straddle_be = round((atm_tot_prem / cmp) * 100.0, 2)
+    else:
+        strangle_be = round((step / cmp * 100) * 0.7 + 1.2, 2)
+        straddle_be = 2.40
+
     strangle_wins = sum(1 for q in q_moves if abs(q.get('pct', 0)) >= strangle_be)
     strangle_pop = round((strangle_wins / max(len(q_moves), 1)) * 100)
-    
-    # 2. ATM Straddle Breakeven (~2.4% combined premium)
-    straddle_be = 2.40
+
     straddle_wins = sum(1 for q in q_moves if abs(q.get('pct', 0)) >= straddle_be)
     straddle_pop = round((straddle_wins / max(len(q_moves), 1)) * 100)
     
@@ -823,6 +887,13 @@ def get_fno_strike_setup(cmp: float, vol: Dict[str, Any], symbol: str = "", tech
         "avg_4q_swing_pct": avg_abs,
         "cmp": round(cmp, 2),
         "strike_step": step,
+        "is_live_nse": is_live_nse,
+        "price_source": price_source,
+        "expiry_date": expiry_date,
+        "liquidity_ok": liquidity_ok,
+        "liquidity_note": liquidity_note,
+        "min_leg_oi": min_leg_oi,
+        "max_spread_pct": max_spread_pct,
         "balance_rule": f"Keep CE Ask ≈ PE Ask (within 25%): if one leg is >1.4x costlier, shift that leg 1 strike (±₹{step}) OTM.",
         "rule_text": f"Check live CE+PE Ask on broker: TAKE if <= ₹{safe_edge_prem} | SKIP if > ₹{max_parity_prem} (Live BE% > ±{avg_abs}%)"
     }
