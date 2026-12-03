@@ -58,6 +58,12 @@ from paper_trading_service import (
     ensure_opening_paper_trades_for_today,
     scan_intraday_breaking_paper_trades
 )
+from supertrend_scanner import (
+    scan_nifty50_supertrend_breakouts,
+    broadcast_nifty50_supertrend_alerts,
+    scan_index_1m_supertrend_breakouts,
+    broadcast_index_1m_supertrend_alerts
+)
 
 BASE_DIR = Path(__file__).resolve().parent
 TEMPLATE_FILE = BASE_DIR / "templates" / "index.html"
@@ -144,13 +150,14 @@ def background_worker():
                 if (now_ist.hour == 9 and now_ist.minute >= 15) or now_ist.hour >= 10:
                     ensure_opening_paper_trades_for_today()
                 if 9 <= now_ist.hour <= 15:
-                    scan_intraday_breaking_paper_trades(max_extra_per_day=2)
+                    scan_intraday_breaking_paper_trades(max_extra_per_day=3)
                 if (now_ist.hour == 9 and now_ist.minute >= 30) or now_ist.hour >= 10:
                     broadcast_upcoming_3day_iv_radar(force=False)
                 if now_ist.hour == 14 and now_ist.minute >= 30:
                     broadcast_tomorrow_fno_results(force=False)
                 if 9 <= now_ist.hour <= 15:
                     broadcast_shockwave_alerts(force=False)
+                    broadcast_nifty50_supertrend_alerts(force=False)
                 if now_ist.hour == 15 and 18 <= now_ist.minute <= 40:
                     broadcast_closing_shockwave_report(force=False)
         except Exception as e:
@@ -158,10 +165,22 @@ def background_worker():
 
         time.sleep(POLL_INTERVAL)
 
+def index_supertrend_1m_worker():
+    """Lightweight 30-second poller for NIFTY 50 & BANKNIFTY 1m Supertrend breakouts."""
+    while True:
+        try:
+            broadcast_index_1m_supertrend_alerts(force=False)
+        except Exception as e:
+            print(f"[Index 1m Supertrend Error] {e}")
+        time.sleep(30)
+
+
 @app.on_event("startup")
 def on_startup():
     worker_thread = threading.Thread(target=background_worker, daemon=True)
     worker_thread.start()
+    index_1m_thread = threading.Thread(target=index_supertrend_1m_worker, daemon=True)
+    index_1m_thread.start()
 
 # API Endpoints for React Frontend
 @app.get("/api/announcements")
@@ -300,6 +319,23 @@ def api_broadcast_morning_news(force: bool = False):
 @app.get("/api/broadcast/realtime-news")
 def api_broadcast_realtime_news(force: bool = False):
     res = broadcast_realtime_high_impact_news(force=force)
+    return JSONResponse(content=res)
+
+@app.get("/api/supertrend/nifty50")
+def api_supertrend_nifty50(interval: str = "15m"):
+    range_str = "5d" if interval == "15m" else "3mo"
+    data = scan_nifty50_supertrend_breakouts(interval=interval, range_str=range_str)
+    return JSONResponse(content=data)
+
+@app.get("/api/supertrend/index-1m")
+def api_supertrend_index_1m():
+    data = scan_index_1m_supertrend_breakouts()
+    return JSONResponse(content=data)
+
+@app.post("/api/broadcast/supertrend")
+@app.get("/api/broadcast/supertrend")
+def api_broadcast_supertrend(force: bool = False, interval: str = "15m"):
+    res = broadcast_nifty50_supertrend_alerts(force=force, interval=interval)
     return JSONResponse(content=res)
 
 @app.get("/api/paper-trading")

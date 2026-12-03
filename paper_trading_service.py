@@ -898,7 +898,8 @@ def _enrich_live_pnl(
 def auto_pick_and_buy_top5(mode: str = "fno", force_refresh: bool = True) -> Dict[str, Any]:
     """
     Picks top 5 stocks from yesterday & today's news and opens paper trades.
-    Preserves any already-OPEN trades for today so morning entry_price is NEVER overwritten.
+    Once today's initial trades exist (OPEN, CLOSED, or PENDING_OPEN), they are
+    strictly LOCKED and NEVER overwritten (only Reset clears today's portfolio).
     """
     mode = _normalize_mode(mode)
     now_ist = get_ist_now()
@@ -907,14 +908,14 @@ def auto_pick_and_buy_top5(mode: str = "fno", force_refresh: bool = True) -> Dic
 
     store = _load_paper_store()
     existing_bucket = store.get(mode) or _empty_bucket()
-    existing_open: List[Dict[str, Any]] = []
+    existing_today: List[Dict[str, Any]] = []
     if existing_bucket.get("trade_date") == today_str:
-        existing_open = [t for t in existing_bucket.get("trades", []) if t.get("status") == "OPEN"]
-    if len(existing_open) >= 5:
+        existing_today = list(existing_bucket.get("trades", []))
+    if len(existing_today) >= 5:
         return get_paper_portfolio(mode=mode, auto_create=False)
 
     picks = select_top5_news_stocks(mode=mode, force_refresh=force_refresh)
-    if not picks and not existing_open:
+    if not picks and not existing_today:
         return {
             "status": "NO_NEWS",
             "mode": mode,
@@ -925,9 +926,13 @@ def auto_pick_and_buy_top5(mode: str = "fno", force_refresh: bool = True) -> Dic
             "closed_trades": existing_bucket.get("closed_trades", []),
         }
 
-    existing_syms = {t.get("symbol") for t in existing_open}
+    existing_syms = {t.get("symbol") for t in existing_today}
+    existing_syms.update(
+        t.get("symbol") for t in existing_bucket.get("closed_trades", [])
+        if t.get("trade_date") == today_str
+    )
     filtered_picks = [p for p in picks if (p.get("symbol") or "").strip().upper() not in existing_syms]
-    slots_needed = max(0, 5 - len(existing_open))
+    slots_needed = max(0, 5 - len(existing_today))
 
     symbols = [(p.get("symbol") or "").strip().upper() for p in filtered_picks]
     price_map: Dict[str, Dict[str, float]] = {}
@@ -937,9 +942,9 @@ def auto_pick_and_buy_top5(mode: str = "fno", force_refresh: bool = True) -> Dic
             for sym, info in zip(symbols, results):
                 price_map[sym] = info
 
-    new_trades: List[Dict[str, Any]] = list(existing_open)
+    new_trades: List[Dict[str, Any]] = list(existing_today)
     for item in filtered_picks:
-        if len(new_trades) >= len(existing_open) + slots_needed:
+        if len(new_trades) >= len(existing_today) + slots_needed:
             break
         sym = (item.get("symbol") or "").strip().upper()
         built = _build_trade_from_catalyst(item, price_map.get(sym, {}), today_str, mode=mode, market=market)
@@ -1219,11 +1224,12 @@ def ensure_opening_paper_trades_for_today() -> None:
 _LAST_INTRADAY_SCAN_TS = 0.0
 
 
-def scan_intraday_breaking_paper_trades(max_extra_per_day: int = 2) -> None:
+def scan_intraday_breaking_paper_trades(max_extra_per_day: int = 3) -> None:
     """
     Runs during live market hours (09:20 AM - 15:15 PM IST) every ~5 minutes.
     If very bullish (EXPLOSIVE_BULLISH / score >= 8) or very bearish (SEVERE_BEARISH / score <= -8)
-    breaking news arrives mid-day, adds up to `max_extra_per_day` (1-2) extra stocks at real live LTP.
+    breaking news arrives mid-day, appends up to `max_extra_per_day` (2-3) extra stocks at real live LTP
+    WITHOUT ever overwriting the initial 5 trades.
     """
     global _LAST_INTRADAY_SCAN_TS
     now_ts = time.time()
@@ -1255,6 +1261,10 @@ def scan_intraday_breaking_paper_trades(max_extra_per_day: int = 2) -> None:
             continue
 
         existing_syms = {t.get("symbol") for t in existing_trades}
+        existing_syms.update(
+            t.get("symbol") for t in bucket.get("closed_trades", [])
+            if t.get("trade_date") == today_str
+        )
         if m in ("fno", "options"):
             raw_pool = get_high_impact_news_catalysts(force_refresh=True, include_case_studies=False)
             pool = [

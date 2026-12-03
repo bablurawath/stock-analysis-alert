@@ -1078,10 +1078,36 @@ def broadcast_morning_high_impact_news(force: bool = False) -> Dict[str, Any]:
                 json.dump(log_data, f, indent=2)
         except Exception:
             pass
-        _mark_realtime_news_sent([c["id"] for c in actionable_pre_market[:6] if c.get("id")])
+        sent_keys = []
+        for c in actionable_pre_market[:6]:
+            if c.get("id"):
+                sent_keys.append(c["id"])
+            sent_keys.append(_catalyst_daily_key(c, now_ist.strftime("%Y-%m-%d")))
+        _mark_realtime_news_sent(sent_keys)
         return {"status": "SUCCESS", "message": f"Successfully broadcasted {len(actionable_pre_market)} actionable pre-market catalysts to Telegram"}
     else:
         return {"status": "FAILED", "message": "Failed to send Telegram alert"}
+
+
+def _catalyst_daily_key(item: Dict[str, Any], today_iso: str) -> str:
+    """Returns a per-day symbol+direction key so the same stock isn't re-notified all day."""
+    sym = (item.get("symbol") or "").strip().upper()
+    direction = (item.get("classification") or {}).get("direction", "")
+    polarity = "BEARISH" if "BEARISH" in direction else "BULLISH"
+    return f"DAY_{today_iso}_{sym}_{polarity}"
+
+
+def _is_high_severity_catalyst(item: Dict[str, Any]) -> bool:
+    """Strict severity gate: filters out routine/general news so only high-impact catalysts notify."""
+    clf = item.get("classification") or {}
+    sev = clf.get("severity", "NORMAL")
+    direction = clf.get("direction", "NEUTRAL")
+    score = abs(int((item.get("sentiment_analysis") or {}).get("score", 0) or 0))
+    return (
+        sev in ("CRITICAL_SHOCK", "CRITICAL_RALLY")
+        or direction in ("EXPLOSIVE_BULLISH", "SEVERE_BEARISH")
+        or score >= 7
+    )
 
 
 def _load_realtime_news_sent() -> set:
@@ -1115,22 +1141,36 @@ def _mark_realtime_news_sent(ids: List[str]) -> None:
 def broadcast_realtime_high_impact_news(force: bool = False) -> Dict[str, Any]:
     """
     Continuously broadcasts newly detected un-digested high-impact news catalysts
-    (both pre-market and live intraday breaking news) to Telegram with per-item deduplication.
+    (both pre-market and live intraday breaking news) to Telegram with:
+    - Per-day symbol + direction deduplication (max 1 alert per stock+direction per day)
+    - Strict severity gate (CRITICAL / EXPLOSIVE / score >= 7 only, no general noise)
+    - Freshness gate (last 24 hours only, no stale news)
     """
+    now_ist = get_ist_now()
+    today_iso = now_ist.strftime("%Y-%m-%d")
+    cutoff_dt = now_ist - timedelta(hours=24)
+
     catalysts = get_high_impact_news_catalysts(force_refresh=force, include_case_studies=False)
     sent_ids = _load_realtime_news_sent()
 
-    fresh_items = [
-        c for c in catalysts
-        if c.get("is_fno")
-        and not c.get("is_case_study")
-        and not c.get("is_digested")
-        and c.get("id")
-        and c["id"] not in sent_ids
-    ]
+    fresh_items = []
+    seen_batch_keys = set()
+    for c in catalysts:
+        if not c.get("is_fno") or c.get("is_case_study") or c.get("is_digested"):
+            continue
+        if not _is_high_severity_catalyst(c):
+            continue
+        if parse_news_datetime(c.get("announced_at", "")) < cutoff_dt:
+            continue
+        cid = c.get("id")
+        dkey = _catalyst_daily_key(c, today_iso)
+        if not cid or cid in sent_ids or dkey in sent_ids or dkey in seen_batch_keys:
+            continue
+        seen_batch_keys.add(dkey)
+        fresh_items.append(c)
 
     if not fresh_items:
-        return {"status": "NO_NEW_DATA", "message": "No new un-digested high-impact news catalysts to broadcast."}
+        return {"status": "NO_NEW_DATA", "message": "No new high-severity un-notified catalysts to broadcast."}
 
     sent_count = 0
     newly_sent_ids: List[str] = []
@@ -1177,6 +1217,7 @@ def broadcast_realtime_high_impact_news(force: bool = False) -> Dict[str, Any]:
         if send_telegram_alert("\n".join(lines)):
             sent_count += 1
             newly_sent_ids.append(item["id"])
+            newly_sent_ids.append(_catalyst_daily_key(item, today_iso))
 
     _mark_realtime_news_sent(newly_sent_ids)
 
