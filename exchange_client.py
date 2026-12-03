@@ -1,11 +1,13 @@
 import requests
 import urllib3
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from config import TEMP_DIR
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 NSE_ANNOUNCEMENTS_URL = "https://www.nseindia.com/api/corporate-announcements?index=equities"
+BSE_ANNOUNCEMENTS_URL = "https://api.bseindia.com/BseIndiaAPI/api/AnnSubCategoryGetData/w"
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
@@ -14,16 +16,81 @@ HEADERS = {
     "Referer": "https://www.nseindia.com/"
 }
 
+
+def _fetch_bse_announcements_fallback() -> list:
+    """Fallback to official BSE India announcements API when NSE blocks cloud IPs (403)."""
+    ist = timezone(timedelta(hours=5, minutes=30))
+    now_ist = datetime.now(ist)
+    to_d = now_ist.strftime("%Y%m%d")
+    params = {
+        "pageno": 1,
+        "strCat": -1,
+        "strPrevDate": to_d,
+        "strScrip": "",
+        "strSearch": "P",
+        "strToDate": to_d,
+        "strType": "C",
+        "subcategory": -1,
+    }
+    try:
+        res = requests.get(
+            BSE_ANNOUNCEMENTS_URL,
+            params=params,
+            headers={
+                "User-Agent": HEADERS["User-Agent"],
+                "Accept": "application/json, text/plain, */*",
+                "Origin": "https://www.bseindia.com",
+                "Referer": "https://www.bseindia.com/",
+            },
+            timeout=15,
+            verify=False,
+        )
+        res.raise_for_status()
+        rows = (res.json() or {}).get("Table") or []
+        standardized = []
+        for row in rows:
+            nsurl = (row.get("NSURL") or "").strip().rstrip("/")
+            parts = nsurl.split("/")
+            sym = parts[-2].upper() if len(parts) >= 2 and parts[-1].isdigit() else (row.get("SCRIP_CD") or "")
+            att = (row.get("ATTACHMENTNAME") or "").strip()
+            pdf_url = f"https://www.bseindia.com/xml-data/corpfiling/AttachLive/{att}" if att else ""
+            standardized.append({
+                "id": str(row.get("NEWSID") or row.get("DT_TM") or ""),
+                "symbol": str(sym).strip().upper(),
+                "company_name": (row.get("SLONGNAME") or "").strip(),
+                "subject": (row.get("NEWSSUB") or "").strip(),
+                "details": (row.get("HEADLINE") or row.get("NEWSSUB") or "").strip(),
+                "pdf_url": pdf_url,
+                "timestamp": (row.get("NEWS_DT") or row.get("DT_TM") or "").strip(),
+            })
+        return standardized
+    except Exception as e:
+        print(f"[Exchange Client] BSE fallback error: {e}")
+        return []
+
+
 def fetch_latest_announcements():
     """
-    Fetches the latest corporate announcements from NSE India.
-    Returns a list of standardized announcement dictionaries.
+    Fetches the latest corporate announcements from NSE India (with cookie priming),
+    automatically falling back to BSE India if NSE returns 403 on cloud hosting.
     """
     session = requests.Session()
     session.headers.update(HEADERS)
 
     try:
+        # Prime NSE session cookies first to prevent 403 Forbidden
+        try:
+            session.get("https://www.nseindia.com", timeout=8, verify=False)
+        except Exception:
+            pass
         res = session.get(NSE_ANNOUNCEMENTS_URL, timeout=15, verify=False)
+        if res.status_code == 403:
+            # Retry once with companies-listing cookie page
+            try:
+                session.get("https://www.nseindia.com/companies-listing/corporate-filings-announcements", timeout=8, verify=False)
+                res = session.get(NSE_ANNOUNCEMENTS_URL, timeout=15, verify=False)
+            except Exception:
+                pass
         res.raise_for_status()
         raw_items = res.json()
 
@@ -41,8 +108,8 @@ def fetch_latest_announcements():
         return standardized
 
     except Exception as e:
-        print(f"[Exchange Client] Error fetching announcements: {e}")
-        return []
+        print(f"[Exchange Client] NSE unavailable ({e}), using BSE fallback...")
+        return _fetch_bse_announcements_fallback()
 
 def is_in_watchlist(symbol: str, company_name: str, watchlist: list) -> bool:
     """
