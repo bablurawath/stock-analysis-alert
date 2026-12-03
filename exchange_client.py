@@ -1,5 +1,7 @@
+import re
 import requests
 import urllib3
+import xml.etree.ElementTree as ET
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from config import TEMP_DIR
@@ -8,6 +10,7 @@ urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 NSE_ANNOUNCEMENTS_URL = "https://www.nseindia.com/api/corporate-announcements?index=equities"
 BSE_ANNOUNCEMENTS_URL = "https://api.bseindia.com/BseIndiaAPI/api/AnnSubCategoryGetData/w"
+BSE_XML_URL = "https://www.bseindia.com/data/xml/announcements.xml"
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
@@ -65,7 +68,44 @@ def _fetch_bse_announcements_fallback() -> list:
             })
         return standardized
     except Exception as e:
-        print(f"[Exchange Client] BSE fallback error: {e}")
+        print(f"[Exchange Client] BSE JSON fallback unavailable ({e}), trying BSE XML feed...")
+        return _fetch_bse_xml_fallback()
+
+
+def _fetch_bse_xml_fallback(limit: int = 40) -> list:
+    """Static XML RSS fallback (works even when NSE/BSE JSON APIs block cloud datacenter IPs)."""
+    try:
+        res = requests.get(
+            BSE_XML_URL,
+            headers={"User-Agent": HEADERS["User-Agent"]},
+            timeout=15,
+            verify=False,
+        )
+        res.raise_for_status()
+        root = ET.fromstring(res.content)
+        standardized = []
+        for it in root.findall(".//item")[:limit]:
+            title = (it.findtext("title") or "").strip()
+            comp_name = re.sub(r"\s*\(\d+\)\s*$", "", title).strip() or title
+            scrip = (it.findtext("scripcode") or "").strip()
+            desc = (it.findtext("description") or "").strip()
+            link = (it.findtext("link") or "").strip()
+            pub_dt = (it.findtext("pubDate") or "").strip()
+            uid = link.split("/")[-1].replace(".pdf", "") if link else f"bse_{scrip}_{pub_dt}"
+            # Derive clean symbol from company name / scrip
+            sym = re.sub(r"[^A-Z0-9]", "", comp_name.upper().split()[0]) if comp_name else scrip
+            standardized.append({
+                "id": uid,
+                "symbol": sym or scrip,
+                "company_name": comp_name,
+                "subject": desc,
+                "details": desc,
+                "pdf_url": link,
+                "timestamp": pub_dt,
+            })
+        return standardized
+    except Exception as e:
+        print(f"[Exchange Client] BSE XML fallback error: {e}")
         return []
 
 
