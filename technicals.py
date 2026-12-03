@@ -124,7 +124,7 @@ def get_stock_technicals(symbol: str) -> Optional[Dict[str, Any]]:
     clean_symbol = symbol.strip().upper().replace("&", "%26")
 
     # Determine candidate tickers
-    if clean_symbol.endswith(".BO") or clean_symbol.endswith(".NS"):
+    if clean_symbol.endswith(".BO") or clean_symbol.endswith(".NS") or clean_symbol.startswith("^"):
         candidate_tickers = [clean_symbol]
     else:
         # Priority: First NSE (.NS), then BSE (.BO) for BSE-exclusive scrips like BRADYM
@@ -168,6 +168,8 @@ def get_stock_technicals(symbol: str) -> Optional[Dict[str, Any]]:
             return None
 
         current_price = round(meta.get("regularMarketPrice", closes[-1]), 2)
+        prev_close = round(float(meta.get("chartPreviousClose") or (closes[-2] if len(closes) >= 2 else current_price)), 2)
+        day_chg_pct = round(((current_price - prev_close) / prev_close) * 100.0, 2) if prev_close > 0 else 0.0
         high52 = round(meta.get("fiftyTwoWeekHigh", max(highs)), 2)
         low52 = round(meta.get("fiftyTwoWeekLow", min(lows)), 2)
         exchange = "BSE" if resolved_ticker.endswith(".BO") else "NSE"
@@ -226,6 +228,8 @@ def get_stock_technicals(symbol: str) -> Optional[Dict[str, Any]]:
             "exchange": exchange,
             "company_name": comp_name,
             "current_price": current_price,
+            "prev_close": prev_close,
+            "day_chg_pct": day_chg_pct,
             "52w_high": high52,
             "52w_low": low52,
             "range_pct": range_pct,

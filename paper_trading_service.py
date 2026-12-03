@@ -271,7 +271,38 @@ def _scan_all_equity_news_candidates() -> List[Dict[str, Any]]:
     return candidates
 
 
-def _score_stock_with_chart(item: Dict[str, Any], tech: Optional[Dict[str, Any]], yesterday_start: datetime) -> Dict[str, Any]:
+_NIFTY_REGIME_CACHE: Dict[str, Any] = {"ts": 0.0, "regime": "NEUTRAL"}
+
+
+def _get_nifty_regime() -> str:
+    """Returns 'BULLISH', 'BEARISH', or 'NEUTRAL' for NIFTY 50 (^NSEI), cached 5 min."""
+    now_ts = time.time()
+    if now_ts - _NIFTY_REGIME_CACHE["ts"] < 300:
+        return _NIFTY_REGIME_CACHE["regime"]
+    regime = "NEUTRAL"
+    try:
+        nt = get_stock_technicals("^NSEI")
+        if nt:
+            cmp = float(nt.get("current_price") or 0.0)
+            ema20 = float(nt.get("ema20") or 0.0)
+            st = nt.get("supertrend_signal") or "NEUTRAL"
+            if cmp > ema20 and st == "BUY":
+                regime = "BULLISH"
+            elif cmp < ema20 and st == "SELL":
+                regime = "BEARISH"
+    except Exception:
+        pass
+    _NIFTY_REGIME_CACHE["ts"] = now_ts
+    _NIFTY_REGIME_CACHE["regime"] = regime
+    return regime
+
+
+def _score_stock_with_chart(
+    item: Dict[str, Any],
+    tech: Optional[Dict[str, Any]],
+    yesterday_start: datetime,
+    nifty_regime: str = "NEUTRAL",
+) -> Dict[str, Any]:
     """
     Combines News Catalyst (35 pts) + Technical Confluence (65 pts: 20/50/200 EMA,
     Supertrend, Volume Spike/Delivery, RSI, Pivot) into a 0-100 Conviction Score.
@@ -382,6 +413,19 @@ def _score_stock_with_chart(item: Dict[str, Any], tech: Optional[Dict[str, Any]]
         if not is_bearish and range_pct >= 65:
             criteria_tags.append(f"52W Strength {range_pct}%")
 
+        # E. Overextension / Chasing Guard & NIFTY Regime Alignment
+        day_chg_pct = float(tech.get("day_chg_pct", 0.0))
+        if (not is_bearish and (rsi > 72 or day_chg_pct > 6.5)) or (is_bearish and (rsi < 28 or day_chg_pct < -6.5)):
+            chart_pts -= 12
+            criteria_tags.append("Overextended ⚠️")
+        if nifty_regime != "NEUTRAL":
+            if (not is_bearish and nifty_regime == "BULLISH") or (is_bearish and nifty_regime == "BEARISH"):
+                chart_pts += 5
+                criteria_tags.append(f"NIFTY {nifty_regime} Aligned")
+            else:
+                chart_pts -= 6
+                criteria_tags.append(f"Vs NIFTY {nifty_regime} ⚠️")
+
     conviction = max(0, min(100, news_pts + chart_pts))
     return {
         "is_recent": is_recent,
@@ -447,11 +491,12 @@ def select_top5_news_stocks(mode: str = "fno", force_refresh: bool = True) -> Li
             for sym, tech in zip(syms, list(ex.map(get_stock_technicals, syms))):
                 tech_map[sym] = tech
 
+    nifty_regime = _get_nifty_regime()
     enriched_pool: List[Dict[str, Any]] = []
     for c in shortlist:
         sym = (c.get("symbol") or "").strip().upper()
         t = tech_map.get(sym)
-        meta_score = _score_stock_with_chart(c, t, yesterday_start)
+        meta_score = _score_stock_with_chart(c, t, yesterday_start, nifty_regime=nifty_regime)
         enriched = dict(c)
         enriched.update(meta_score)
         enriched_pool.append(enriched)
@@ -462,9 +507,30 @@ def select_top5_news_stocks(mode: str = "fno", force_refresh: bool = True) -> Li
         reverse=True,
     )
 
+    # Strict Quality Gate:
+    # 1. Require conviction >= 60
+    # 2. Do not chase overextended stocks (unless conviction >= 78)
+    # 3. Do not fight NIFTY regime on routine 5/10 news (require |sentiment| >= 8 or CRITICAL)
+    high_quality = []
+    for x in enriched_pool:
+        score = x.get("conviction_score", 0)
+        if score < 60:
+            continue
+        tags = x.get("criteria_tags") or []
+        if "Overextended ⚠️" in tags and score < 78:
+            continue
+        vs_nifty = any(t.startswith("Vs NIFTY") for t in tags)
+        sent_abs = abs(int((x.get("sentiment_analysis") or {}).get("score", 0) or 0))
+        sev = (x.get("classification") or {}).get("severity", "NORMAL")
+        if vs_nifty and sent_abs < 8 and sev not in ("CRITICAL_SHOCK", "CRITICAL_RALLY"):
+            continue
+        high_quality.append(x)
+
+    qualified_pool = high_quality if high_quality else [x for x in enriched_pool if x.get("conviction_score", 0) >= 55][:2]
+
     selected: List[Dict[str, Any]] = []
     seen = set()
-    for item in enriched_pool:
+    for item in qualified_pool:
         sym = (item.get("symbol") or "").strip().upper()
         if not sym or sym in seen:
             continue
@@ -1056,6 +1122,34 @@ def get_paper_portfolio(mode: str = "fno", auto_create: bool = True) -> Dict[str
             _save_paper_store(store)
 
     enriched_trades = [_enrich_live_pnl(t, live_map, live_oc_map=live_oc_map) for t in trades]
+
+    # Auto Stop-Loss & Target Risk Management during live market hours
+    if market.get("is_open"):
+        sl_pct = -35.0 if mode == "options" else -2.0
+        tgt_pct = 80.0 if mode == "options" else 4.0
+        auto_closed_any = False
+        for idx, et in enumerate(enriched_trades):
+            if et.get("status") != "OPEN":
+                continue
+            p_pct = float(et.get("pnl_pct") or 0.0)
+            if p_pct <= sl_pct or p_pct >= tgt_pct:
+                orig = trades[idx]
+                exit_px = float(et.get("current_price") or orig.get("entry_price") or 0.0)
+                orig["status"] = "CLOSED"
+                orig["exit_price"] = round(exit_px, 2)
+                orig["current_price"] = round(exit_px, 2)
+                orig["realized_pnl"] = float(et.get("pnl") or 0.0)
+                orig["exit_reason"] = "AUTO_TARGET" if p_pct >= tgt_pct else "AUTO_SL"
+                orig["closed_at"] = now_ist.strftime("%d-%m-%Y %I:%M %p IST")
+                closed_trades.append(dict(orig))
+                et.update(orig)
+                et["pnl"] = orig["realized_pnl"]
+                auto_closed_any = True
+        if auto_closed_any:
+            store[mode]["trades"] = trades
+            store[mode]["closed_trades"] = closed_trades
+            _save_paper_store(store)
+
     enriched_closed = [_enrich_live_pnl(t, {}) for t in closed_trades]
 
     unrealized_pnl = round(sum(t["pnl"] for t in enriched_trades if t.get("status") == "OPEN"), 2)
