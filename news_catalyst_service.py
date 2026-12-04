@@ -788,7 +788,10 @@ HISTORICAL_BLUEPRINTS: List[Dict[str, Any]] = [
 ]
 
 def fetch_exchange_announcements_raw() -> List[Dict[str, Any]]:
-    """Fetches real-time corporate announcements from NSE India."""
+    """
+    Fetches real-time corporate announcements from NSE India, falling back to
+    BSE Official XML Feed when NSE blocks cloud IPs (403).
+    """
     session = requests.Session()
     session.headers.update(NSE_HEADERS)
     try:
@@ -800,9 +803,36 @@ def fetch_exchange_announcements_raw() -> List[Dict[str, Any]]:
         url = "https://www.nseindia.com/api/corporate-announcements?index=equities"
         res = session.get(url, verify=False, timeout=12)
         if res.status_code == 200:
-            return res.json()
+            data = res.json()
+            if isinstance(data, list) and data:
+                return data
     except Exception as e:
         print(f"[News Service] Error fetching NSE announcements: {e}")
+
+    # Fallback to BSE Official XML Feed (works on Render cloud IPs)
+    try:
+        from exchange_client import _fetch_bse_xml_fallback
+        bse_items = _fetch_bse_xml_fallback(limit=80)
+        mapped = []
+        for b in bse_items:
+            comp = (b.get("company_name") or "").upper()
+            sym = (b.get("symbol") or "").strip().upper()
+            for alias, nse_sym in COMPANY_ALIASES.items():
+                if alias.strip() in comp:
+                    sym = nse_sym
+                    break
+            mapped.append({
+                "symbol": sym,
+                "sm_name": b.get("company_name") or sym,
+                "desc": b.get("subject") or "",
+                "attchmntText": b.get("details") or "",
+                "attchmntFile": b.get("pdf_url") or "",
+                "an_dt": b.get("timestamp") or "Today",
+            })
+        if mapped:
+            return mapped
+    except Exception as e:
+        print(f"[News Service] BSE XML fallback error: {e}")
     return []
 
 def fetch_financial_news_rss() -> List[Dict[str, Any]]:
