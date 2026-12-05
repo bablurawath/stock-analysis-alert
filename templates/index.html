@@ -2555,7 +2555,7 @@
         // ====================================================================
         // 4E. 218 F&O CASH SWING SUPERTREND (1H & 1D + ADX>25 + 200 EMA)
         // ====================================================================
-        function SwingSupertrendView({ data, loading, interval, onChangeInterval, onRefresh, onBroadcast, broadcasting }) {
+        function SwingSupertrendView({ data, loading, interval, universe, onChangeInterval, onChangeUniverse, onRefresh, onBroadcast, broadcasting }) {
             const [tab, setTab] = useState('TRENDS');
             const [search, setSearch] = useState('');
 
@@ -2591,7 +2591,7 @@
                                 <div>
                                     <div className="flex items-center gap-2 flex-wrap">
                                         <h2 className="text-base sm:text-lg font-black text-white tracking-tight">
-                                            🌊 Cash Swing Supertrend Scanner (All 218 F&amp;O Stocks)
+                                            🌊 Cash Swing Supertrend Scanner (F&amp;O 218 + Smallcap 100)
                                         </h2>
                                         <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-cyan-400/20 text-cyan-300 border border-cyan-400/40 font-mono">
                                             ST(10,3) + ADX&gt;25 + 200 EMA + VOL≥1.2x
@@ -2608,6 +2608,21 @@
                             </div>
 
                             <div className="flex items-center gap-2 flex-wrap">
+                                <div className="inline-flex rounded-xl bg-gray-950 p-1 border border-gray-800 text-xs font-bold">
+                                    {[
+                                        { id: 'all', lbl: 'Both (F&O + SC100)' },
+                                        { id: 'fno', lbl: 'F&O 218' },
+                                        { id: 'smallcap100', lbl: 'Smallcap 100' },
+                                    ].map(u => (
+                                        <button
+                                            key={u.id}
+                                            type="button"
+                                            onClick={() => onChangeUniverse(u.id)}
+                                            className={`px-2.5 py-1.5 rounded-lg transition ${universe === u.id ? 'bg-indigo-500 text-white shadow' : 'text-gray-400 hover:text-white'}`}>
+                                            {u.lbl}
+                                        </button>
+                                    ))}
+                                </div>
                                 <div className="inline-flex rounded-xl bg-gray-950 p-1 border border-gray-800 text-xs font-bold">
                                     <button
                                         type="button"
@@ -2657,7 +2672,7 @@
                             </div>
                             <div className="bg-gray-950/70 border border-gray-800 rounded-xl p-3">
                                 <div className="text-[10px] uppercase tracking-wider text-gray-500 font-bold">Scanned / Updated</div>
-                                <div className="text-sm font-bold text-gray-200 mt-1 tabular-nums">{data?.scanned_count || 0} / 218</div>
+                                <div className="text-sm font-bold text-gray-200 mt-1 tabular-nums">{data?.scanned_count || 0} / {data?.universe_count || 218}</div>
                                 <div className="text-[10px] text-gray-500 truncate">{data?.checked_at || 'Live'}</div>
                             </div>
                         </div>
@@ -2737,6 +2752,11 @@
                                                 <tr key={item.symbol} className="hover:bg-gray-800/40 transition">
                                                     <td className="py-3 px-4 font-bold text-white whitespace-nowrap">
                                                         {item.symbol}
+                                                        {item.segment && (
+                                                            <span className={`ml-1.5 text-[9px] font-bold px-1.5 py-0.5 rounded border ${item.segment.includes('SMALLCAP') || item.segment.includes('SC100') ? 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30' : 'bg-gray-800 text-gray-400 border-gray-700'}`}>
+                                                                {item.segment}
+                                                            </span>
+                                                        )}
                                                         {item.is_a_plus && (
                                                             <span className="ml-2 text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40">
                                                                 🔥 A+ BREAKOUT
@@ -3677,13 +3697,14 @@
             const [loadingPaper, setLoadingPaper] = useState(false);
             const [swingData, setSwingData] = useState(null);
             const [swingInterval, setSwingInterval] = useState('1h');
+            const [swingUniverse, setSwingUniverse] = useState('all');
             const [loadingSwing, setLoadingSwing] = useState(false);
             const [broadcastingSwing, setBroadcastingSwing] = useState(false);
 
-            const fetchSwingSupertrend = async (iv = swingInterval, refresh = false) => {
+            const fetchSwingSupertrend = async (iv = swingInterval, refresh = false, uni = swingUniverse) => {
                 setLoadingSwing(true);
                 try {
-                    const res = await fetch(`/api/supertrend/swing?interval=${iv}&refresh=${refresh}`);
+                    const res = await fetch(`/api/supertrend/swing?interval=${iv}&refresh=${refresh}&universe=${uni}`);
                     const json = await res.json();
                     setSwingData(json);
                 } catch (e) {
@@ -3696,7 +3717,7 @@
             const handleBroadcastSwing = async () => {
                 setBroadcastingSwing(true);
                 try {
-                    const res = await fetch(`/api/broadcast/supertrend-swing?interval=${swingInterval}&force=true`, { method: 'POST' });
+                    const res = await fetch(`/api/broadcast/supertrend-swing?interval=${swingInterval}&universe=${swingUniverse}&force=true`, { method: 'POST' });
                     const json = await res.json();
                     alert(json.message || `Sent ${json.sent_count || 0} A+ Swing alerts to Telegram`);
                 } catch (e) {
@@ -4679,8 +4700,10 @@
                                 data={swingData}
                                 loading={loadingSwing}
                                 interval={swingInterval}
-                                onChangeInterval={(iv) => { setSwingInterval(iv); fetchSwingSupertrend(iv, false); }}
-                                onRefresh={() => fetchSwingSupertrend(swingInterval, true)}
+                                universe={swingUniverse}
+                                onChangeInterval={(iv) => { setSwingInterval(iv); fetchSwingSupertrend(iv, false, swingUniverse); }}
+                                onChangeUniverse={(uni) => { setSwingUniverse(uni); fetchSwingSupertrend(swingInterval, false, uni); }}
+                                onRefresh={() => fetchSwingSupertrend(swingInterval, true, swingUniverse)}
                                 onBroadcast={handleBroadcastSwing}
                                 broadcasting={broadcastingSwing}
                             />

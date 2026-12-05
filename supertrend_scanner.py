@@ -1,10 +1,15 @@
+import csv
+import io
 import json
 import time
 import urllib.request
+import urllib3
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+
+import requests
 
 from backtester import _adx_series, _ema_series
 from fno_service import NSE_FNO_SYMBOLS, refresh_live_nse_fno_symbols
@@ -325,6 +330,52 @@ def broadcast_index_1m_supertrend_alerts(force: bool = False) -> Dict[str, Any]:
 # ==============================================================================
 _SWING_CACHE: Dict[str, Any] = {}
 _LAST_SWING_BROADCAST_TS: Dict[str, float] = {"1h": 0.0, "1d": 0.0}
+_SMALLCAP100_CACHE: Dict[str, Any] = {"ts": 0.0, "symbols": []}
+
+NIFTY_SMALLCAP_100_FALLBACK = [
+    "AARTIIND", "ACUTAAS", "AEGISLOG", "AFFLE", "ARE&M", "AMBER", "ANANDRATHI",
+    "ANANTRAJ", "ANGELONE", "APOLLOTYRE", "ASTERDM", "ATUL", "BALRAMCHIN", "BATAINDIA",
+    "BEML", "BIKAJI", "BSOFT", "BRIGADE", "CAMS", "CASTROLIND", "CEATLTD", "CDSL",
+    "CESC", "CHAMBLFERT", "CHOLAHLDNG", "CONCORDBIO", "CREDITACC", "CROMPTON", "CYIENT",
+    "DATAPATTNS", "DEEPAKFERT", "DELHIVERY", "DEVYANI", "ELGIEQUIP", "FINCABLES",
+    "FINPIPE", "FIRSTCRY", "FSL", "GILLETTE", "GLENMARK", "GMDCLTD", "GNFC", "GODFRYPHLP",
+    "GRANULES", "GRAPHITE", "GSPL", "HEG", "HFCL", "HINDCOPPER", "HBLENGINE", "HSCL",
+    "IDBI", "IEX", "IFCI", "IIFL", "INDIAMART", "INOXWIND", "INTELLECT", "IRCON",
+    "JBCHEPHARM", "JKTYRE", "JMFINANCIL", "JUBLINGREA", "JYOTHYLAB", "KAJARIACER",
+    "KARURVYSYA", "KAYNES", "KEC", "KFINTECH", "KPITTECH", "LALPATHLAB", "LATENTVIEW",
+    "LAURUSLABS", "MANAPPURAM", "MCX", "METROPOLIS", "MGL", "MOTILALOFS", "NATCOPHARM",
+    "NAVINFLUOR", "NBCC", "NCC", "NEULANDLAB", "NEWGEN", "NH", "NLCINDIA", "NUVAMA",
+    "OLECTRA", "PEL", "PPLPHARMA", "PNBHOUSING", "POLYMED", "POONAWALLA", "PVRINOX",
+    "RADICO", "RAILTEL", "RAMCOCEM", "RBLBANK", "REDINGTON", "RKFORGE", "RPOWER",
+    "RRKABEL", "RVNL", "SONATSOFTW", "SWANENERGY", "TANLA", "TATACHEM", "TEJASNET",
+    "TITAGARH", "TRIDENT", "TRIVENI", "UCOBANK", "USHAMART", "WELCORP", "WELSPUNLIV",
+    "WHIRLPOOL", "ZENSARTECH", "ZEEL"
+]
+
+
+def get_nifty_smallcap_100_symbols(force: bool = False) -> List[str]:
+    """Fetches official NIFTY Smallcap 100 symbols from NSE Archives CSV (cached 24h)."""
+    now_ts = time.time()
+    if not force and _SMALLCAP100_CACHE["symbols"] and (now_ts - _SMALLCAP100_CACHE["ts"] < 86400):
+        return _SMALLCAP100_CACHE["symbols"]
+    try:
+        urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+        r = requests.get(
+            "https://nsearchives.nseindia.com/content/indices/ind_niftysmallcap100list.csv",
+            headers={"User-Agent": YAHOO_HEADERS["User-Agent"]},
+            verify=False,
+            timeout=10,
+        )
+        if r.status_code == 200 and "Symbol" in r.text:
+            rows = list(csv.DictReader(io.StringIO(r.text)))
+            syms = sorted({x["Symbol"].strip().upper() for x in rows if x.get("Symbol")})
+            if len(syms) >= 80:
+                _SMALLCAP100_CACHE["symbols"] = syms
+                _SMALLCAP100_CACHE["ts"] = now_ts
+                return syms
+    except Exception:
+        pass
+    return _SMALLCAP100_CACHE["symbols"] or sorted(set(NIFTY_SMALLCAP_100_FALLBACK))
 
 
 def _analyze_swing_symbol(symbol: str, interval: str = "1h") -> Optional[Dict[str, Any]]:
@@ -417,25 +468,43 @@ def _analyze_swing_symbol(symbol: str, interval: str = "1h") -> Optional[Dict[st
         return None
 
 
-def scan_swing_supertrend_218(interval: str = "1h", force_refresh: bool = False) -> Dict[str, Any]:
+def scan_swing_supertrend_218(interval: str = "1h", force_refresh: bool = False, universe: str = "fno") -> Dict[str, Any]:
     """
-    Scans all 218 live NSE F&O stocks on 1h or 1d candles for backtested
+    Scans NSE F&O (218), NIFTY Smallcap 100, or Both on 1h or 1d candles for backtested
     Cash Swing setups: Supertrend(10,3) + ADX(14) > 25 + 200 EMA + Vol >= 1.2x.
     """
     iv = "1d" if (interval or "").strip().lower() == "1d" else "1h"
+    uni = (universe or "fno").strip().lower()
+    if uni not in ("fno", "smallcap100", "all"):
+        uni = "fno"
+    cache_key = f"{iv}_{uni}"
     ttl = 3600 if iv == "1d" else 900
     now_ts = time.time()
-    if not force_refresh and iv in _SWING_CACHE:
-        c_ts, c_data = _SWING_CACHE[iv]
+    if not force_refresh and cache_key in _SWING_CACHE:
+        c_ts, c_data = _SWING_CACHE[cache_key]
         if now_ts - c_ts < ttl:
             return c_data
 
     refresh_live_nse_fno_symbols()
-    targets = sorted(NSE_FNO_SYMBOLS)
+    sc100 = set(get_nifty_smallcap_100_symbols())
+    if uni == "smallcap100":
+        targets = sorted(sc100)
+    elif uni == "all":
+        targets = sorted(NSE_FNO_SYMBOLS | sc100)
+    else:
+        targets = sorted(NSE_FNO_SYMBOLS)
+
     with ThreadPoolExecutor(max_workers=12) as ex:
         raw_res = list(ex.map(lambda s: _analyze_swing_symbol(s, interval=iv), targets))
 
-    items = [r for r in raw_res if r is not None]
+    items = []
+    for r in raw_res:
+        if r is not None:
+            sym = r["symbol"]
+            in_fno = sym in NSE_FNO_SYMBOLS
+            in_sc = sym in sc100
+            r["segment"] = "F&O + SC100" if (in_fno and in_sc) else ("SMALLCAP 100" if in_sc else "F&O")
+            items.append(r)
     # Sort: A+ Breakouts first, then any Breakout, then A+ Active Trends by ADX desc
     items.sort(
         key=lambda x: (
@@ -463,6 +532,7 @@ def scan_swing_supertrend_218(interval: str = "1h", force_refresh: bool = False)
     payload = {
         "status": "OK",
         "interval": iv,
+        "universe": uni,
         "universe_count": len(targets),
         "scanned_count": len(items),
         "a_plus_count": len(a_plus_breakouts),
@@ -474,14 +544,14 @@ def scan_swing_supertrend_218(interval: str = "1h", force_refresh: bool = False)
         "items": items,
         "checked_at": _get_ist_now().strftime("%d-%m-%Y %I:%M:%S %p IST"),
     }
-    _SWING_CACHE[iv] = (now_ts, payload)
+    _SWING_CACHE[cache_key] = (now_ts, payload)
     return payload
 
 
-def broadcast_swing_supertrend_alerts(force: bool = False, interval: str = "1h") -> Dict[str, Any]:
+def broadcast_swing_supertrend_alerts(force: bool = False, interval: str = "1h", universe: str = "all") -> Dict[str, Any]:
     """
     Sends Telegram alerts ONLY for A+ Cash Swing Breakouts (Supertrend Flip +
-    ADX > 25 + 200 EMA aligned + Vol >= 1.2x) across all 218 F&O stocks.
+    ADX > 25 + 200 EMA aligned + Vol >= 1.2x) across F&O + NIFTY Smallcap 100.
     """
     iv = "1d" if (interval or "").strip().lower() == "1d" else "1h"
     now_ts = time.time()
@@ -500,7 +570,7 @@ def broadcast_swing_supertrend_alerts(force: bool = False, interval: str = "1h")
             return {"status": "SKIPPED", "message": "Outside market hours."}
 
     _LAST_SWING_BROADCAST_TS[iv] = now_ts
-    scan = scan_swing_supertrend_218(interval=iv, force_refresh=True)
+    scan = scan_swing_supertrend_218(interval=iv, force_refresh=True, universe=universe)
     a_plus = [x for x in scan.get("items", []) if x["is_a_plus"]]
     if not a_plus:
         return {"status": "NO_BREAKOUTS", "message": f"No A+ {iv} Swing breakouts across {scan['scanned_count']} F&O stocks."}

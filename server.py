@@ -344,14 +344,14 @@ def api_broadcast_supertrend(force: bool = False, interval: str = "15m"):
     return JSONResponse(content=res)
 
 @app.get("/api/supertrend/swing")
-def api_supertrend_swing(interval: str = "1h", refresh: bool = False):
-    data = scan_swing_supertrend_218(interval=interval, force_refresh=refresh)
+def api_supertrend_swing(interval: str = "1h", refresh: bool = False, universe: str = "all"):
+    data = scan_swing_supertrend_218(interval=interval, force_refresh=refresh, universe=universe)
     return JSONResponse(content=data)
 
 @app.post("/api/broadcast/supertrend-swing")
 @app.get("/api/broadcast/supertrend-swing")
-def api_broadcast_supertrend_swing(force: bool = False, interval: str = "1h"):
-    res = broadcast_swing_supertrend_alerts(force=force, interval=interval)
+def api_broadcast_supertrend_swing(force: bool = False, interval: str = "1h", universe: str = "all"):
+    res = broadcast_swing_supertrend_alerts(force=force, interval=interval, universe=universe)
     return JSONResponse(content=res)
 
 @app.get("/api/paper-trading")
