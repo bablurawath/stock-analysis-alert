@@ -382,6 +382,15 @@ def _analyze_swing_symbol(symbol: str, interval: str = "1h") -> Optional[Dict[st
         is_a_plus_breakout = bool(flipped and ema_aligned and adx_ok and vol_ok)
         is_a_plus_trend = bool(ema_aligned and adx_ok)
         sl_dist_pct = round(abs(cmp - st_lvl) / cmp * 100.0, 2) if cmp > 0 else 0.0
+        risk = abs(cmp - st_lvl)
+        if sig == "BUY":
+            target_1 = round(cmp + risk * 1.5, 2)
+            target_2 = round(cmp + risk * 2.5, 2)
+        else:
+            target_1 = round(max(0.05, cmp - risk * 1.5), 2)
+            target_2 = round(max(0.05, cmp - risk * 2.5), 2)
+        target_1_pct = round(sl_dist_pct * 1.5, 2)
+        target_2_pct = round(sl_dist_pct * 2.5, 2)
 
         return {
             "symbol": symbol.strip().upper(),
@@ -391,6 +400,10 @@ def _analyze_swing_symbol(symbol: str, interval: str = "1h") -> Optional[Dict[st
             "signal": sig,
             "supertrend_level": st_lvl,
             "sl_dist_pct": sl_dist_pct,
+            "target_1": target_1,
+            "target_2": target_2,
+            "target_1_pct": target_1_pct,
+            "target_2_pct": target_2_pct,
             "adx": adx_val,
             "ema200": ema200_val,
             "ema_aligned": ema_aligned,
@@ -513,6 +526,7 @@ def broadcast_swing_supertrend_alerts(force: bool = False, interval: str = "1h")
             f"{icon} *{title}: {b['symbol']}*",
             f"🔄 *Supertrend(10,3) Flip*: {b['prev_signal']} ➔ *{b['signal']}*",
             f"💰 *CMP*: *₹{b['cmp']:,.2f}* | *SL (Supertrend)*: ₹{b['supertrend_level']:,.2f} ({b['sl_dist_pct']}%)",
+            f"🎯 *Targets*: T1 *₹{b.get('target_1', 0):,.2f}* (+{b.get('target_1_pct', 0)}%) | T2 *₹{b.get('target_2', 0):,.2f}* (+{b.get('target_2_pct', 0)}%)",
             f"📈 *Confluence*: ADX *{b['adx']}* (>25) | 200 EMA ₹{b['ema200']:,.2f} | Vol *{b['vol_ratio']}x* | RSI {b['rsi']}",
             f"🕒 _{scan['checked_at']}_",
         ]

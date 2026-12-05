@@ -2717,6 +2717,8 @@
                                             <th className="py-3 px-4 text-right">CMP</th>
                                             <th className="py-3 px-4 text-right">Supertrend SL</th>
                                             <th className="py-3 px-4 text-right">SL Dist</th>
+                                            <th className="py-3 px-4 text-right text-emerald-400">Target 1 (1.5R)</th>
+                                            <th className="py-3 px-4 text-right text-cyan-300">Target 2 (2.5R)</th>
                                             <th className="py-3 px-4 text-right">ADX (14)</th>
                                             <th className="py-3 px-4 text-right">200 EMA</th>
                                             <th className="py-3 px-4 text-right">Vol</th>
@@ -2726,6 +2728,11 @@
                                     <tbody className="divide-y divide-gray-800/70">
                                         {filtered.slice(0, 80).map(item => {
                                             const isBuy = item.signal === 'BUY';
+                                            const risk = Math.abs(Number(item.cmp || 0) - Number(item.supertrend_level || 0));
+                                            const t1 = item.target_1 ?? (isBuy ? (Number(item.cmp) + risk * 1.5) : Math.max(0.05, Number(item.cmp) - risk * 1.5));
+                                            const t2 = item.target_2 ?? (isBuy ? (Number(item.cmp) + risk * 2.5) : Math.max(0.05, Number(item.cmp) - risk * 2.5));
+                                            const t1Pct = item.target_1_pct ?? (Number(item.sl_dist_pct || 0) * 1.5).toFixed(2);
+                                            const t2Pct = item.target_2_pct ?? (Number(item.sl_dist_pct || 0) * 2.5).toFixed(2);
                                             return (
                                                 <tr key={item.symbol} className="hover:bg-gray-800/40 transition">
                                                     <td className="py-3 px-4 font-bold text-white whitespace-nowrap">
@@ -2749,6 +2756,14 @@
                                                     <td className="py-3 px-4 text-right font-semibold text-white tabular-nums">₹{Number(item.cmp).toLocaleString('en-IN')}</td>
                                                     <td className="py-3 px-4 text-right text-gray-300 tabular-nums">₹{Number(item.supertrend_level).toLocaleString('en-IN')}</td>
                                                     <td className="py-3 px-4 text-right text-gray-400 tabular-nums">{item.sl_dist_pct}%</td>
+                                                    <td className="py-3 px-4 text-right font-semibold text-emerald-300 tabular-nums whitespace-nowrap">
+                                                        ₹{Number(t1).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                                                        <span className="text-[10px] text-emerald-500 ml-1">({t1Pct}%)</span>
+                                                    </td>
+                                                    <td className="py-3 px-4 text-right font-semibold text-cyan-300 tabular-nums whitespace-nowrap">
+                                                        ₹{Number(t2).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                                                        <span className="text-[10px] text-cyan-500 ml-1">({t2Pct}%)</span>
+                                                    </td>
                                                     <td className={`py-3 px-4 text-right font-bold tabular-nums ${item.adx > 25 ? 'text-emerald-400' : 'text-gray-500'}`}>{item.adx}</td>
                                                     <td className="py-3 px-4 text-right tabular-nums">
                                                         <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${item.ema_aligned ? 'bg-emerald-500/10 text-emerald-300' : 'bg-gray-800 text-gray-500'}`}>
