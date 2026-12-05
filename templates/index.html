@@ -2728,6 +2728,7 @@
                                     <thead>
                                         <tr className="border-b border-gray-800 text-[11px] font-semibold text-gray-400 bg-gray-950/50">
                                             <th className="py-3 px-4">Symbol</th>
+                                            <th className="py-3 px-4 text-center">Score</th>
                                             <th className="py-3 px-4">Signal</th>
                                             <th className="py-3 px-4 text-right">CMP</th>
                                             <th className="py-3 px-4 text-right">Supertrend SL</th>
@@ -2762,11 +2763,21 @@
                                                                 🔥 A+ BREAKOUT
                                                             </span>
                                                         )}
+                                                        {!item.is_a_plus && item.all_ticks && (
+                                                            <span className="ml-2 text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                                                                ✅ ALL TICKS
+                                                            </span>
+                                                        )}
                                                         {!item.is_a_plus && item.flipped && (
                                                             <span className="ml-2 text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
                                                                 FLIP
                                                             </span>
                                                         )}
+                                                    </td>
+                                                    <td className="py-3 px-4 text-center whitespace-nowrap">
+                                                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold font-mono ${(item.swing_score || 0) >= 70 ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : (item.swing_score || 0) >= 55 ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/30' : 'bg-gray-800 text-gray-400'}`}>
+                                                            {item.swing_score ?? '-'}
+                                                        </span>
                                                     </td>
                                                     <td className="py-3 px-4 whitespace-nowrap">
                                                         <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${isBuy ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30' : 'bg-rose-500/15 text-rose-300 border border-rose-500/30'}`}>

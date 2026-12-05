@@ -432,6 +432,7 @@ def _analyze_swing_symbol(symbol: str, interval: str = "1h") -> Optional[Dict[st
         vol_ok = vol_ratio >= 1.2
         is_a_plus_breakout = bool(flipped and ema_aligned and adx_ok and vol_ok)
         is_a_plus_trend = bool(ema_aligned and adx_ok)
+        all_ticks_trend = bool(ema_aligned and adx_ok and vol_ok)
         sl_dist_pct = round(abs(cmp - st_lvl) / cmp * 100.0, 2) if cmp > 0 else 0.0
         risk = abs(cmp - st_lvl)
         if sig == "BUY":
@@ -442,6 +443,50 @@ def _analyze_swing_symbol(symbol: str, interval: str = "1h") -> Optional[Dict[st
             target_2 = round(max(0.05, cmp - risk * 2.5), 2)
         target_1_pct = round(sl_dist_pct * 1.5, 2)
         target_2_pct = round(sl_dist_pct * 2.5, 2)
+
+        # 0-100 Multi-Tick Probability Score
+        score = 0
+        if is_a_plus_breakout:
+            score += 20
+        elif flipped:
+            score += 8
+        if ema_aligned:
+            score += 20
+        if 25.0 < adx_val <= 45.0:
+            score += 20
+        elif adx_val > 45.0:
+            score += 16
+        elif adx_val >= 20.0:
+            score += 8
+        if vol_ratio >= 2.0:
+            score += 20
+        elif vol_ratio >= 1.5:
+            score += 16
+        elif vol_ratio >= 1.2:
+            score += 12
+        elif vol_ratio >= 1.0:
+            score += 5
+        if sig == "BUY":
+            if 50.0 <= rsi <= 66.0:
+                score += 12
+            elif 45.0 <= rsi < 50.0:
+                score += 8
+            elif rsi > 72.0:
+                score -= 5
+        else:
+            if 34.0 <= rsi <= 50.0:
+                score += 12
+            elif 50.0 < rsi <= 55.0:
+                score += 8
+            elif rsi < 28.0:
+                score -= 5
+        if sl_dist_pct <= 3.5:
+            score += 8
+        elif sl_dist_pct <= 5.5:
+            score += 4
+        elif sl_dist_pct > 7.5:
+            score -= 4
+        swing_score = max(0, min(100, score))
 
         return {
             "symbol": symbol.strip().upper(),
@@ -463,6 +508,8 @@ def _analyze_swing_symbol(symbol: str, interval: str = "1h") -> Optional[Dict[st
             "flipped": flipped,
             "is_a_plus": is_a_plus_breakout,
             "is_a_plus_trend": is_a_plus_trend,
+            "all_ticks": all_ticks_trend,
+            "swing_score": swing_score,
         }
     except Exception:
         return None
@@ -505,14 +552,14 @@ def scan_swing_supertrend_218(interval: str = "1h", force_refresh: bool = False,
             in_sc = sym in sc100
             r["segment"] = "F&O + SC100" if (in_fno and in_sc) else ("SMALLCAP 100" if in_sc else "F&O")
             items.append(r)
-    # Sort: A+ Breakouts first, then any Breakout, then A+ Active Trends by ADX desc
+    # Sort: A+ Breakouts first, then All-Ticks Trends, then highest Swing Score (0-100)
     items.sort(
         key=lambda x: (
             1 if x["is_a_plus"] else 0,
-            1 if x["flipped"] else 0,
-            1 if x["is_a_plus_trend"] else 0,
-            x["adx"],
+            1 if x.get("all_ticks") else 0,
+            x.get("swing_score", 0),
             x["vol_ratio"],
+            x["adx"],
         ),
         reverse=True,
     )
