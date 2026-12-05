@@ -62,7 +62,9 @@ from supertrend_scanner import (
     scan_nifty50_supertrend_breakouts,
     broadcast_nifty50_supertrend_alerts,
     scan_index_1m_supertrend_breakouts,
-    broadcast_index_1m_supertrend_alerts
+    broadcast_index_1m_supertrend_alerts,
+    scan_swing_supertrend_218,
+    broadcast_swing_supertrend_alerts
 )
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -158,6 +160,9 @@ def background_worker():
                 if 9 <= now_ist.hour <= 15:
                     broadcast_shockwave_alerts(force=False)
                     broadcast_nifty50_supertrend_alerts(force=False)
+                    broadcast_swing_supertrend_alerts(force=False, interval="1h")
+                if now_ist.hour == 15 and now_ist.minute >= 18:
+                    broadcast_swing_supertrend_alerts(force=False, interval="1d")
                 if now_ist.hour == 15 and 18 <= now_ist.minute <= 40:
                     broadcast_closing_shockwave_report(force=False)
         except Exception as e:
@@ -336,6 +341,17 @@ def api_supertrend_index_1m():
 @app.get("/api/broadcast/supertrend")
 def api_broadcast_supertrend(force: bool = False, interval: str = "15m"):
     res = broadcast_nifty50_supertrend_alerts(force=force, interval=interval)
+    return JSONResponse(content=res)
+
+@app.get("/api/supertrend/swing")
+def api_supertrend_swing(interval: str = "1h", refresh: bool = False):
+    data = scan_swing_supertrend_218(interval=interval, force_refresh=refresh)
+    return JSONResponse(content=data)
+
+@app.post("/api/broadcast/supertrend-swing")
+@app.get("/api/broadcast/supertrend-swing")
+def api_broadcast_supertrend_swing(force: bool = False, interval: str = "1h"):
+    res = broadcast_swing_supertrend_alerts(force=force, interval=interval)
     return JSONResponse(content=res)
 
 @app.get("/api/paper-trading")
