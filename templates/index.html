@@ -2594,14 +2594,14 @@
                                             🌊 Cash Swing Supertrend Scanner (F&amp;O 218 + Smallcap 100)
                                         </h2>
                                         <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-cyan-400/20 text-cyan-300 border border-cyan-400/40 font-mono">
-                                            ST(10,3) + ADX&gt;25 + 200 EMA + VOL≥1.2x
+                                            ST(10,3) + ADX&gt;25 + 200 EMA + VOL≥1.5x
                                         </span>
                                     </div>
                                     <p className="text-xs text-gray-300 mt-1">
                                         Zero Theta &amp; zero IV-crush Cash Swing setups. Verified Backtest ({interval.toUpperCase()}):
-                                        <span className="ml-1.5 text-emerald-300 font-bold">PF {stats.profit_factor || (interval === '1d' ? '2.10' : '1.76')}</span> ·
-                                        <span className="ml-1 text-cyan-300 font-semibold">Win {stats.win_rate || (interval === '1d' ? '41.2%' : '47.5%')}</span> ·
-                                        <span className="ml-1 text-amber-300 font-semibold">Avg {stats.avg_win || (interval === '1d' ? '+17.58%' : '+4.20%')} / {stats.avg_loss || (interval === '1d' ? '-5.85%' : '-2.16%')}</span> ·
+                                        <span className="ml-1.5 text-emerald-300 font-bold">PF {stats.profit_factor || (interval === '1d' ? '2.14' : '1.81')}</span> ·
+                                        <span className="ml-1 text-cyan-300 font-semibold">Win {stats.win_rate || (interval === '1d' ? '43.8%' : '47.1%')}</span> ·
+                                        <span className="ml-1 text-amber-300 font-semibold">Avg {stats.avg_win || (interval === '1d' ? '+17.58%' : '+4.58%')} / {stats.avg_loss || (interval === '1d' ? '-6.39%' : '-2.25%')}</span> ·
                                         <span className="ml-1 text-gray-400">MaxDD {stats.max_dd || (interval === '1d' ? '4.95%' : '2.72%')}</span>
                                     </p>
                                 </div>
@@ -2801,7 +2801,7 @@
                                                             ₹{Number(item.ema200).toLocaleString('en-IN')}
                                                         </span>
                                                     </td>
-                                                    <td className={`py-3 px-4 text-right font-semibold tabular-nums ${item.vol_ratio >= 1.2 ? 'text-cyan-300' : 'text-gray-500'}`}>{item.vol_ratio}x</td>
+                                                    <td className={`py-3 px-4 text-right font-semibold tabular-nums ${item.vol_ratio >= 1.5 ? 'text-cyan-300' : 'text-gray-500'}`}>{item.vol_ratio}x</td>
                                                     <td className="py-3 px-4 text-right text-gray-300 tabular-nums">{item.rsi}</td>
                                                 </tr>
                                             );

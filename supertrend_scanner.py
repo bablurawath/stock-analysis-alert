@@ -429,7 +429,7 @@ def _analyze_swing_symbol(symbol: str, interval: str = "1h") -> Optional[Dict[st
         flipped = (prev_st["signal"] != sig) and (sig in ("BUY", "SELL"))
         ema_aligned = (sig == "BUY" and last_close > ema200_val) or (sig == "SELL" and last_close < ema200_val)
         adx_ok = adx_val > 25.0
-        vol_ok = vol_ratio >= 1.2
+        vol_ok = vol_ratio >= 1.5
         is_a_plus_breakout = bool(flipped and ema_aligned and adx_ok and vol_ok)
         is_a_plus_trend = bool(ema_aligned and adx_ok)
         all_ticks_trend = bool(ema_aligned and adx_ok and vol_ok)
@@ -571,9 +571,9 @@ def scan_swing_supertrend_218(interval: str = "1h", force_refresh: bool = False,
     active_trends = [x for x in items if x["is_a_plus_trend"]]
 
     backtest_stats = (
-        {"win_rate": "41.2%", "profit_factor": "2.10", "avg_win": "+17.58%", "avg_loss": "-5.85%", "max_dd": "4.95%"}
+        {"win_rate": "43.8%", "profit_factor": "2.14", "avg_win": "+17.58%", "avg_loss": "-6.39%", "max_dd": "4.95%"}
         if iv == "1d"
-        else {"win_rate": "47.5%", "profit_factor": "1.76", "avg_win": "+4.20%", "avg_loss": "-2.16%", "max_dd": "2.72%"}
+        else {"win_rate": "47.1%", "profit_factor": "1.81", "avg_win": "+4.58%", "avg_loss": "-2.25%", "max_dd": "2.72%"}
     )
 
     payload = {

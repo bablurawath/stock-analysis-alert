@@ -173,7 +173,7 @@ def _simulate_symbol(
                     if adx[i] <= 25.0:
                         continue
                     avg_v = sum(vols[max(0, i - 20):i]) / max(1, min(20, i))
-                    if avg_v > 0 and (vols[i] / avg_v) < 1.2:
+                    if avg_v > 0 and (vols[i] / avg_v) < 1.5:
                         continue
                 # Enter at next bar's open (zero look-ahead)
                 entry_px = opens[i + 1] if opens[i + 1] > 0 else closes[i]
