@@ -2510,7 +2510,7 @@ def fetch_today_fno_results() -> List[Dict[str, Any]]:
             for it in r_bm.json():
                 sym = (it.get("bm_symbol") or "").strip().upper()
                 purpose = (it.get("bm_purpose", "") + " " + it.get("bm_desc", "")).lower()
-                if sym in NSE_FNO_SYMBOLS and "result" in purpose and sym not in candidates_map:
+                if sym in NSE_FNO_SYMBOLS and "result" in purpose and "clarification" not in purpose and sym not in candidates_map:
                     candidates_map[sym] = {
                         "type": "scheduled_today",
                         "symbol": sym,
@@ -2538,11 +2538,13 @@ def fetch_today_fno_results() -> List[Dict[str, Any]]:
                 desc = (item.get("desc", "") + " " + att_text).lower()
                 
                 if sym in NSE_FNO_SYMBOLS:
-                    # Exclude post-result transcripts, presentations, newspaper ads, and non-result board outcomes
+                    # Exclude post-result transcripts, presentations, newspaper ads, clarifications, and non-result board outcomes
                     is_noise = any(nw in desc for nw in [
                         "transcript", "audio recording", "investor presentation", "newspaper",
                         "postal ballot", "credit rating", "trading window", "loss of share",
-                        "analysts/institutional", "investor meet"
+                        "analysts/institutional", "investor meet",
+                        "clarification", "sought clarification",
+                        "intimation of board meeting", "notice of board meeting"
                     ])
                     has_explicit_result = any(kw in desc for kw in [
                         "financial result", "financial results", "un-audited financial",
@@ -3216,7 +3218,7 @@ def fetch_tomorrow_fno_results(force_refresh: bool = False) -> Dict[str, Any]:
             for it in r_bm.json():
                 sym = (it.get("bm_symbol") or "").strip().upper()
                 purpose = (it.get("bm_purpose", "") + " " + it.get("bm_desc", "")).lower()
-                if sym in NSE_FNO_SYMBOLS and "result" in purpose and sym not in candidates_map:
+                if sym in NSE_FNO_SYMBOLS and "result" in purpose and "clarification" not in purpose and sym not in candidates_map:
                     candidates_map[sym] = {
                         "symbol": sym,
                         "company_name": it.get("sm_name") or sym,
@@ -3457,7 +3459,7 @@ def fetch_upcoming_3day_fno_results(force_refresh: bool = False) -> Dict[str, An
             for it in r_bm.json():
                 sym = (it.get("bm_symbol") or "").strip().upper()
                 purpose = (it.get("bm_purpose", "") + " " + it.get("bm_desc", "")).lower()
-                if sym in NSE_FNO_SYMBOLS and "result" in purpose and sym not in candidates_map:
+                if sym in NSE_FNO_SYMBOLS and "result" in purpose and "clarification" not in purpose and sym not in candidates_map:
                     bm_raw = it.get("bm_date") or today_str
                     parsed = _parse_nse_bm_date(bm_raw)
                     days_left = (parsed.date() - today_date).days if parsed else 1

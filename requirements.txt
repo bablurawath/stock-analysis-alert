@@ -4,3 +4,4 @@ python-dotenv
 pymupdf
 fastapi
 uvicorn
+psycopg2-binary

@@ -3744,8 +3744,8 @@
                 else setFnoPaperPortfolio(json);
             };
 
-            const fetchPaperPortfolio = async (mode = 'fno') => {
-                setLoadingPaper(true);
+            const fetchPaperPortfolio = async (mode = 'fno', silent = false) => {
+                if (!silent) setLoadingPaper(true);
                 try {
                     const res = await fetch(`/api/paper-trading?mode=${mode}`);
                     const json = await res.json();
@@ -3753,7 +3753,7 @@
                 } catch (e) {
                     console.error('Error loading paper trading portfolio:', e);
                 } finally {
-                    setLoadingPaper(false);
+                    if (!silent) setLoadingPaper(false);
                 }
             };
 
@@ -3816,7 +3816,7 @@
                 if (activeFilter !== 'FNO_PAPER_TRADING' && activeFilter !== 'OPTIONS_PAPER_TRADING' && activeFilter !== 'STOCK_PAPER_TRADING') return;
                 const mode = activeFilter === 'STOCK_PAPER_TRADING' ? 'stock' : (activeFilter === 'OPTIONS_PAPER_TRADING' ? 'options' : 'fno');
                 const timer = setInterval(() => {
-                    fetchPaperPortfolio(mode);
+                    fetchPaperPortfolio(mode, true);
                 }, 30000);
                 return () => clearInterval(timer);
             }, [activeFilter]);

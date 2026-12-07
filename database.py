@@ -1,9 +1,23 @@
+import json
+import os
 import sqlite3
 from pathlib import Path
 from datetime import datetime
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
+
+try:
+    import psycopg2
+except ImportError:
+    psycopg2 = None
 
 DB_PATH = Path(__file__).resolve().parent / "stock_alerts.db"
+
+
+def _get_postgres_url() -> str:
+    url = os.getenv("DATABASE_URL", "").strip()
+    if url.startswith("postgres://"):
+        url = "postgresql://" + url[len("postgres://"):]
+    return url
 
 def get_connection():
     conn = sqlite3.connect(DB_PATH)
@@ -82,7 +96,31 @@ def init_db():
         )
         """)
 
+        conn.execute("""
+        CREATE TABLE IF NOT EXISTS paper_trading_state (
+            mode_key TEXT PRIMARY KEY,
+            state_json TEXT NOT NULL,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+        """)
+
         conn.commit()
+
+    pg_url = _get_postgres_url()
+    if pg_url and psycopg2 is not None:
+        try:
+            with psycopg2.connect(pg_url, connect_timeout=8) as pg_conn:
+                with pg_conn.cursor() as cur:
+                    cur.execute("""
+                    CREATE TABLE IF NOT EXISTS paper_trading_state (
+                        mode_key TEXT PRIMARY KEY,
+                        state_json TEXT NOT NULL,
+                        updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+                    )
+                    """)
+                pg_conn.commit()
+        except Exception as e:
+            print(f"[DB] Postgres init skipped/failed: {e}")
 
 def save_accumulation_stock(stock: Dict[str, Any]):
     """Saves or updates an accumulation stock record on disk in SQLite."""
@@ -139,7 +177,31 @@ def save_accumulation_stock(stock: Dict[str, Any]):
             "promoter_integrity_note": stock.get("promoter_integrity_note", ""),
             "whale_note": stock.get("whale_note", "")
         })
+        conn.execute("""
+        CREATE TABLE IF NOT EXISTS paper_trading_state (
+            mode_key TEXT PRIMARY KEY,
+            state_json TEXT NOT NULL,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+        """)
+
         conn.commit()
+
+    pg_url = _get_postgres_url()
+    if pg_url and psycopg2 is not None:
+        try:
+            with psycopg2.connect(pg_url, connect_timeout=8) as pg_conn:
+                with pg_conn.cursor() as cur:
+                    cur.execute("""
+                    CREATE TABLE IF NOT EXISTS paper_trading_state (
+                        mode_key TEXT PRIMARY KEY,
+                        state_json TEXT NOT NULL,
+                        updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+                    )
+                    """)
+                pg_conn.commit()
+        except Exception as e:
+            print(f"[DB] Postgres init skipped/failed: {e}")
 
 def get_saved_accumulation_stocks(category: str = "ALL") -> List[Dict[str, Any]]:
     """Loads cached accumulation stocks from SQLite database on disk."""
@@ -236,7 +298,31 @@ def save_announcement(data: Dict[str, Any]):
             :delivery_pct, :whale_note, CURRENT_TIMESTAMP
         )
         """, payload)
+        conn.execute("""
+        CREATE TABLE IF NOT EXISTS paper_trading_state (
+            mode_key TEXT PRIMARY KEY,
+            state_json TEXT NOT NULL,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+        """)
+
         conn.commit()
+
+    pg_url = _get_postgres_url()
+    if pg_url and psycopg2 is not None:
+        try:
+            with psycopg2.connect(pg_url, connect_timeout=8) as pg_conn:
+                with pg_conn.cursor() as cur:
+                    cur.execute("""
+                    CREATE TABLE IF NOT EXISTS paper_trading_state (
+                        mode_key TEXT PRIMARY KEY,
+                        state_json TEXT NOT NULL,
+                        updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+                    )
+                    """)
+                pg_conn.commit()
+        except Exception as e:
+            print(f"[DB] Postgres init skipped/failed: {e}")
 
 def get_recent_announcements(limit: int = 50, search: str = "") -> List[Dict[str, Any]]:
     """Retrieves cached announcements for the website frontend."""
@@ -254,6 +340,80 @@ def get_recent_announcements(limit: int = 50, search: str = "") -> List[Dict[str
             rows = conn.execute(query, (limit,)).fetchall()
 
         return [dict(row) for row in rows]
+
+def load_paper_trading_state() -> Optional[Dict[str, Any]]:
+    """Loads persisted paper trading state from Postgres (if DATABASE_URL is set) or SQLite."""
+    pg_url = _get_postgres_url()
+    if pg_url and psycopg2 is not None:
+        try:
+            with psycopg2.connect(pg_url, connect_timeout=8) as pg_conn:
+                with pg_conn.cursor() as cur:
+                    cur.execute(
+                        "SELECT state_json FROM paper_trading_state WHERE mode_key = %s",
+                        ("all_modes",),
+                    )
+                    row = cur.fetchone()
+                    if row and row[0]:
+                        data = json.loads(row[0])
+                        if isinstance(data, dict):
+                            return data
+        except Exception as e:
+            print(f"[DB] Postgres load_paper_trading_state error: {e}")
+
+    try:
+        with get_connection() as conn:
+            row = conn.execute(
+                "SELECT state_json FROM paper_trading_state WHERE mode_key = ?",
+                ("all_modes",),
+            ).fetchone()
+            if row and row["state_json"]:
+                data = json.loads(row["state_json"])
+                if isinstance(data, dict):
+                    return data
+    except Exception as e:
+        print(f"[DB] SQLite load_paper_trading_state error: {e}")
+    return None
+
+
+def save_paper_trading_state(state: Dict[str, Any]) -> bool:
+    """Persists paper trading state to Postgres (if DATABASE_URL is set) and SQLite."""
+    payload = json.dumps(state)
+    saved_remote = False
+    pg_url = _get_postgres_url()
+    if pg_url and psycopg2 is not None:
+        try:
+            with psycopg2.connect(pg_url, connect_timeout=8) as pg_conn:
+                with pg_conn.cursor() as cur:
+                    cur.execute(
+                        """
+                        INSERT INTO paper_trading_state (mode_key, state_json, updated_at)
+                        VALUES (%s, %s, CURRENT_TIMESTAMP)
+                        ON CONFLICT (mode_key) DO UPDATE
+                        SET state_json = EXCLUDED.state_json,
+                            updated_at = CURRENT_TIMESTAMP
+                        """,
+                        ("all_modes", payload),
+                    )
+                pg_conn.commit()
+                saved_remote = True
+        except Exception as e:
+            print(f"[DB] Postgres save_paper_trading_state error: {e}")
+
+    try:
+        with get_connection() as conn:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO paper_trading_state (mode_key, state_json, updated_at)
+                VALUES (?, ?, CURRENT_TIMESTAMP)
+                """,
+                ("all_modes", payload),
+            )
+            conn.commit()
+            return True
+    except Exception as e:
+        print(f"[DB] SQLite save_paper_trading_state error: {e}")
+        return saved_remote
+
 
 # Auto-initialize on import
 init_db()
