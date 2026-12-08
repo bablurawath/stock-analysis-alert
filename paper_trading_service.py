@@ -614,88 +614,102 @@ def select_top5_news_stocks(mode: str = "fno", force_refresh: bool = True) -> Li
 
     selected: List[Dict[str, Any]] = []
     seen = set()
+    # Reserve up to 2 slots for 1D Swing ST Breakouts when available so News + 1D Breakouts work together
     for item in high_quality:
         sym = (item.get("symbol") or "").strip().upper()
         if not sym or sym in seen:
             continue
         seen.add(sym)
         selected.append(item)
-        if len(selected) >= 5:
+        if len(selected) >= 3:
             break
 
-    # Scenario B (Additional Profitable Scenario):
-    # If fewer than 3 A+ News+Trend picks qualify, fill remaining slots (up to 3)
-    # from backtested Swing ST Breakouts (1D first, then 1H: ST + ADX>25 + 200 EMA + Vol>=1.5x, Score >= 75).
-    if len(selected) < 3:
-        try:
-            from supertrend_scanner import scan_swing_supertrend_218
-            uni = "fno" if mode in ("fno", "options") else "all"
-            for iv in ("1d", "1h"):
-                if len(selected) >= 3:
+    # Scenario B (All Modes: Stock, F&O Futures, Options Buyer):
+    # Always include top 1D Swing ST Breakouts (ST + ADX>25 + 200 EMA + Vol>=1.5x, Score>=75)
+    # alongside News+Trend picks up to 5 total; fall back to 1H only if total < 3.
+    try:
+        from supertrend_scanner import scan_swing_supertrend_218
+        uni = "fno" if mode in ("fno", "options") else "all"
+
+        def _append_swing_picks(interval_str: str, target_cap: int) -> None:
+            swing_res = scan_swing_supertrend_218(interval=interval_str, force_refresh=False, universe=uni)
+            for sw in swing_res.get("items", []):
+                if len(selected) >= target_cap:
                     break
-                swing_res = scan_swing_supertrend_218(interval=iv, force_refresh=False, universe=uni)
-                for sw in swing_res.get("items", []):
-                    if len(selected) >= 3:
-                        break
-                    sym = (sw.get("symbol") or "").strip().upper()
-                    if not sym or sym in seen:
-                        continue
-                    if mode in ("fno", "options") and sym not in NSE_FNO_SYMBOLS:
-                        continue
-                    sw_score = int(sw.get("swing_score") or 0)
-                    if not (sw.get("is_a_plus") or (sw.get("all_ticks") and sw_score >= 75)):
-                        continue
-                    sig = sw.get("signal", "BUY")
-                    if nifty_regime == "BULLISH" and sig == "SELL":
-                        continue
-                    if nifty_regime == "BEARISH" and sig == "BUY":
-                        continue
-                    is_buy = (sig == "BUY")
-                    seen.add(sym)
-                    selected.append({
-                        "symbol": sym,
-                        "company_name": sym,
-                        "headline": f"{iv.upper()} Swing ST Breakout (Score {sw_score}, ADX {sw.get('adx')}, Vol {sw.get('vol_ratio')}x)",
-                        "source": f"Swing ST {iv.upper()} Scanner",
-                        "announced_at": now_ist.strftime("%d-%m-%Y %I:%M %p IST"),
-                        "pdf_url": "",
-                        "is_fno": sym in NSE_FNO_SYMBOLS,
-                        "is_digested": False,
-                        "classification": {
-                            "direction": "EXPLOSIVE_BULLISH" if is_buy else "SEVERE_BEARISH",
-                            "severity": "CRITICAL_RALLY" if is_buy else "CRITICAL_SHOCK",
-                            "is_catalyst": True,
-                        },
-                        "sentiment_analysis": {
-                            "score": 8 if is_buy else -8,
-                            "rating": f"{'BULLISH' if is_buy else 'BEARISH'} (Swing {sw_score}/100)",
-                        },
-                        "is_recent": 1,
-                        "conviction_score": max(75, sw_score),
-                        "criteria_tags": [
-                            f"Swing ST {iv.upper()} ({sw_score}/100)",
-                            f"Supertrend {sig}",
-                            f"ADX {sw.get('adx')}",
-                            f"Vol {sw.get('vol_ratio')}x",
-                            "200 EMA Aligned",
-                        ],
-                        "rsi": float(sw.get("rsi") or 55.0),
-                        "rsi_badge": "Momentum",
-                        "ema20": 0.0,
-                        "ema50": 0.0,
-                        "ema200": float(sw.get("ema200") or 0.0),
-                        "supertrend_signal": sig,
-                        "vol_ratio": float(sw.get("vol_ratio") or 1.5),
-                        "delivery_pct": 55.0,
-                        "delivery_status": "Normal",
-                        "support_1": float(sw.get("sl_price") or 0.0),
-                        "resistance_1": float(sw.get("target_1") or 0.0),
-                        "range_pct": 65.0,
-                        "current_price": float(sw.get("current_price") or 0.0),
-                        "news_ts": now_ist.timestamp(),
-                    })
-        except Exception as e:
-            print(f"[Paper Trading] Swing ST scenario fallback error: {e}")
+                sym = (sw.get("symbol") or "").strip().upper()
+                if not sym or sym in seen:
+                    continue
+                if mode in ("fno", "options") and sym not in NSE_FNO_SYMBOLS:
+                    continue
+                sw_score = int(sw.get("swing_score") or 0)
+                if not (sw.get("is_a_plus") or (sw.get("all_ticks") and sw_score >= 75)):
+                    continue
+                sig = sw.get("signal", "BUY")
+                if nifty_regime == "BULLISH" and sig == "SELL":
+                    continue
+                if nifty_regime == "BEARISH" and sig == "BUY":
+                    continue
+                is_buy = (sig == "BUY")
+                seen.add(sym)
+                selected.append({
+                    "symbol": sym,
+                    "company_name": sym,
+                    "headline": f"{interval_str.upper()} Swing ST Breakout (Score {sw_score}, ADX {sw.get('adx')}, Vol {sw.get('vol_ratio')}x)",
+                    "source": f"Swing ST {interval_str.upper()} Scanner",
+                    "announced_at": now_ist.strftime("%d-%m-%Y %I:%M %p IST"),
+                    "pdf_url": "",
+                    "is_fno": sym in NSE_FNO_SYMBOLS,
+                    "is_digested": False,
+                    "classification": {
+                        "direction": "EXPLOSIVE_BULLISH" if is_buy else "SEVERE_BEARISH",
+                        "severity": "CRITICAL_RALLY" if is_buy else "CRITICAL_SHOCK",
+                        "is_catalyst": True,
+                    },
+                    "sentiment_analysis": {
+                        "score": 8 if is_buy else -8,
+                        "rating": f"{'BULLISH' if is_buy else 'BEARISH'} (Swing {sw_score}/100)",
+                    },
+                    "is_recent": 1,
+                    "conviction_score": max(75, sw_score),
+                    "criteria_tags": [
+                        f"Swing ST {interval_str.upper()} ({sw_score}/100)",
+                        f"Supertrend {sig}",
+                        f"ADX {sw.get('adx')}",
+                        f"Vol {sw.get('vol_ratio')}x",
+                        "200 EMA Aligned",
+                    ],
+                    "rsi": float(sw.get("rsi") or 55.0),
+                    "rsi_badge": "Momentum",
+                    "ema20": 0.0,
+                    "ema50": 0.0,
+                    "ema200": float(sw.get("ema200") or 0.0),
+                    "supertrend_signal": sig,
+                    "vol_ratio": float(sw.get("vol_ratio") or 1.5),
+                    "delivery_pct": 55.0,
+                    "delivery_status": "Normal",
+                    "support_1": float(sw.get("sl_price") or 0.0),
+                    "resistance_1": float(sw.get("target_1") or 0.0),
+                    "range_pct": 65.0,
+                    "current_price": float(sw.get("current_price") or 0.0),
+                    "news_ts": now_ist.timestamp(),
+                })
+
+        _append_swing_picks("1d", 5)
+        if len(selected) < 3:
+            _append_swing_picks("1h", 3)
+    except Exception as e:
+        print(f"[Paper Trading] Swing ST scenario error: {e}")
+
+    # If still < 5 and extra A+ News+Trend picks remain, fill up to 5
+    if len(selected) < 5:
+        for item in high_quality:
+            if len(selected) >= 5:
+                break
+            sym = (item.get("symbol") or "").strip().upper()
+            if not sym or sym in seen:
+                continue
+            seen.add(sym)
+            selected.append(item)
 
     return selected
 
