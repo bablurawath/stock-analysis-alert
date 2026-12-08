@@ -488,7 +488,7 @@ def _score_stock_with_chart(
 
         # E. Overextension / Chasing Guard & NIFTY Regime Alignment
         day_chg_pct = float(tech.get("day_chg_pct", 0.0))
-        if (not is_bearish and (rsi > 72 or day_chg_pct > 6.5)) or (is_bearish and (rsi < 28 or day_chg_pct < -6.5)):
+        if (not is_bearish and (rsi > 70 or day_chg_pct > 4.5)) or (is_bearish and (rsi < 30 or day_chg_pct < -4.5)):
             chart_pts -= 12
             criteria_tags.append("Overextended ⚠️")
         if nifty_regime != "NEUTRAL":
@@ -580,30 +580,41 @@ def select_top5_news_stocks(mode: str = "fno", force_refresh: bool = True) -> Li
         reverse=True,
     )
 
-    # Strict Quality Gate:
-    # 1. Require conviction >= 60
-    # 2. Do not chase overextended stocks (unless conviction >= 78)
-    # 3. Do not fight NIFTY regime on routine 5/10 news (require |sentiment| >= 8 or CRITICAL)
+    # Strict Quality Gate (Scenario A: News + Trend Confluence):
+    # 1. Require conviction >= 66
+    # 2. Reject counter-trend setups (Below/Above 50/200 EMA)
+    # 3. Require Supertrend OR EMA 20/50/200 alignment
+    # 4. Do not chase overextended moves (>4.5% or RSI>70) unless conviction >= 82
+    # 5. Do not fight NIFTY regime on routine news (require |sentiment| >= 8 or CRITICAL)
+    # 6. Require minimum volume/delivery confirmation
     high_quality = []
     for x in enriched_pool:
         score = x.get("conviction_score", 0)
-        if score < 60:
+        if score < 66:
             continue
         tags = x.get("criteria_tags") or []
-        if "Overextended ⚠️" in tags and score < 78:
+        if "Below 50/200 EMA ⚠️" in tags or "Above 50/200 EMA ⚠️" in tags:
+            continue
+        has_trend_confirm = any(
+            t.startswith("Supertrend ") or t.startswith("EMA 20/50/200")
+            for t in tags
+        )
+        if not has_trend_confirm:
+            continue
+        if "Overextended ⚠️" in tags and score < 82:
             continue
         vs_nifty = any(t.startswith("Vs NIFTY") for t in tags)
         sent_abs = abs(int((x.get("sentiment_analysis") or {}).get("score", 0) or 0))
         sev = (x.get("classification") or {}).get("severity", "NORMAL")
         if vs_nifty and sent_abs < 8 and sev not in ("CRITICAL_SHOCK", "CRITICAL_RALLY"):
             continue
+        if float(x.get("vol_ratio") or 1.0) < 0.9 and float(x.get("delivery_pct") or 50.0) < 50.0:
+            continue
         high_quality.append(x)
-
-    qualified_pool = high_quality if high_quality else [x for x in enriched_pool if x.get("conviction_score", 0) >= 55][:2]
 
     selected: List[Dict[str, Any]] = []
     seen = set()
-    for item in qualified_pool:
+    for item in high_quality:
         sym = (item.get("symbol") or "").strip().upper()
         if not sym or sym in seen:
             continue
@@ -611,6 +622,80 @@ def select_top5_news_stocks(mode: str = "fno", force_refresh: bool = True) -> Li
         selected.append(item)
         if len(selected) >= 5:
             break
+
+    # Scenario B (Additional Profitable Scenario):
+    # If fewer than 3 A+ News+Trend picks qualify, fill remaining slots (up to 3)
+    # from backtested Swing ST Breakouts (1D first, then 1H: ST + ADX>25 + 200 EMA + Vol>=1.5x, Score >= 75).
+    if len(selected) < 3:
+        try:
+            from supertrend_scanner import scan_swing_supertrend_218
+            uni = "fno" if mode in ("fno", "options") else "all"
+            for iv in ("1d", "1h"):
+                if len(selected) >= 3:
+                    break
+                swing_res = scan_swing_supertrend_218(interval=iv, force_refresh=False, universe=uni)
+                for sw in swing_res.get("items", []):
+                    if len(selected) >= 3:
+                        break
+                    sym = (sw.get("symbol") or "").strip().upper()
+                    if not sym or sym in seen:
+                        continue
+                    if mode in ("fno", "options") and sym not in NSE_FNO_SYMBOLS:
+                        continue
+                    sw_score = int(sw.get("swing_score") or 0)
+                    if not (sw.get("is_a_plus") or (sw.get("all_ticks") and sw_score >= 75)):
+                        continue
+                    sig = sw.get("signal", "BUY")
+                    if nifty_regime == "BULLISH" and sig == "SELL":
+                        continue
+                    if nifty_regime == "BEARISH" and sig == "BUY":
+                        continue
+                    is_buy = (sig == "BUY")
+                    seen.add(sym)
+                    selected.append({
+                        "symbol": sym,
+                        "company_name": sym,
+                        "headline": f"{iv.upper()} Swing ST Breakout (Score {sw_score}, ADX {sw.get('adx')}, Vol {sw.get('vol_ratio')}x)",
+                        "source": f"Swing ST {iv.upper()} Scanner",
+                        "announced_at": now_ist.strftime("%d-%m-%Y %I:%M %p IST"),
+                        "pdf_url": "",
+                        "is_fno": sym in NSE_FNO_SYMBOLS,
+                        "is_digested": False,
+                        "classification": {
+                            "direction": "EXPLOSIVE_BULLISH" if is_buy else "SEVERE_BEARISH",
+                            "severity": "CRITICAL_RALLY" if is_buy else "CRITICAL_SHOCK",
+                            "is_catalyst": True,
+                        },
+                        "sentiment_analysis": {
+                            "score": 8 if is_buy else -8,
+                            "rating": f"{'BULLISH' if is_buy else 'BEARISH'} (Swing {sw_score}/100)",
+                        },
+                        "is_recent": 1,
+                        "conviction_score": max(75, sw_score),
+                        "criteria_tags": [
+                            f"Swing ST {iv.upper()} ({sw_score}/100)",
+                            f"Supertrend {sig}",
+                            f"ADX {sw.get('adx')}",
+                            f"Vol {sw.get('vol_ratio')}x",
+                            "200 EMA Aligned",
+                        ],
+                        "rsi": float(sw.get("rsi") or 55.0),
+                        "rsi_badge": "Momentum",
+                        "ema20": 0.0,
+                        "ema50": 0.0,
+                        "ema200": float(sw.get("ema200") or 0.0),
+                        "supertrend_signal": sig,
+                        "vol_ratio": float(sw.get("vol_ratio") or 1.5),
+                        "delivery_pct": 55.0,
+                        "delivery_status": "Normal",
+                        "support_1": float(sw.get("sl_price") or 0.0),
+                        "resistance_1": float(sw.get("target_1") or 0.0),
+                        "range_pct": 65.0,
+                        "current_price": float(sw.get("current_price") or 0.0),
+                        "news_ts": now_ist.timestamp(),
+                    })
+        except Exception as e:
+            print(f"[Paper Trading] Swing ST scenario fallback error: {e}")
 
     return selected
 
@@ -1222,29 +1307,55 @@ def get_paper_portfolio(mode: str = "fno", auto_create: bool = True) -> Dict[str
 
     enriched_trades = [_enrich_live_pnl(t, live_map, live_oc_map=live_oc_map) for t in trades]
 
-    # Auto Stop-Loss & Target Risk Management during live market hours
+    # Auto Stop-Loss, Trailing Profit Lock & Target Risk Management during live market hours
     if market.get("is_open"):
-        sl_pct = -35.0 if mode == "options" else -2.0
-        tgt_pct = 80.0 if mode == "options" else 4.0
+        sl_pct = -30.0 if mode == "options" else -2.5
+        tgt_pct = 80.0 if mode == "options" else 5.0
         auto_closed_any = False
+        peak_updated_any = False
         for idx, et in enumerate(enriched_trades):
             if et.get("status") != "OPEN":
                 continue
+            orig = trades[idx]
             p_pct = float(et.get("pnl_pct") or 0.0)
-            if p_pct <= sl_pct or p_pct >= tgt_pct:
-                orig = trades[idx]
+            prev_peak = float(orig.get("peak_pnl_pct") or p_pct)
+            peak_pct = max(prev_peak, p_pct)
+            if peak_pct > float(orig.get("peak_pnl_pct") or -999.0):
+                orig["peak_pnl_pct"] = round(peak_pct, 2)
+                et["peak_pnl_pct"] = orig["peak_pnl_pct"]
+                peak_updated_any = True
+
+            # Trailing stop: once trade hits +2.0% (+25% options), lock in profit
+            eff_sl = sl_pct
+            exit_tag = "AUTO_SL"
+            if mode == "options":
+                if peak_pct >= 50.0:
+                    eff_sl = peak_pct - 15.0
+                    exit_tag = "AUTO_TRAIL_STOP"
+                elif peak_pct >= 25.0:
+                    eff_sl = 8.0
+                    exit_tag = "AUTO_TRAIL_STOP"
+            else:
+                if peak_pct >= 3.5:
+                    eff_sl = peak_pct - 1.2
+                    exit_tag = "AUTO_TRAIL_STOP"
+                elif peak_pct >= 2.0:
+                    eff_sl = 0.5
+                    exit_tag = "AUTO_TRAIL_STOP"
+
+            if p_pct <= eff_sl or p_pct >= tgt_pct:
                 exit_px = float(et.get("current_price") or orig.get("entry_price") or 0.0)
                 orig["status"] = "CLOSED"
                 orig["exit_price"] = round(exit_px, 2)
                 orig["current_price"] = round(exit_px, 2)
                 orig["realized_pnl"] = float(et.get("pnl") or 0.0)
-                orig["exit_reason"] = "AUTO_TARGET" if p_pct >= tgt_pct else "AUTO_SL"
+                orig["exit_reason"] = "AUTO_TARGET" if p_pct >= tgt_pct else exit_tag
                 orig["closed_at"] = now_ist.strftime("%d-%m-%Y %I:%M %p IST")
                 closed_trades.append(dict(orig))
                 et.update(orig)
                 et["pnl"] = orig["realized_pnl"]
                 auto_closed_any = True
-        if auto_closed_any:
+        if auto_closed_any or peak_updated_any:
             with _PAPER_STORE_LOCK:
                 latest_store = _load_paper_store()
                 latest_store[mode]["trades"] = trades
