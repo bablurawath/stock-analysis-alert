@@ -50,6 +50,7 @@ from news_catalyst_service import (
 )
 from paper_trading_service import (
     get_paper_portfolio,
+    get_paper_history_report,
     auto_pick_and_buy_top5,
     update_paper_trade_qty,
     close_paper_trade,
@@ -383,6 +384,11 @@ def api_paper_trading_close(trade_id: str, mode: str = "fno"):
 @app.post("/api/paper-trading/reset")
 def api_paper_trading_reset(mode: str = "fno"):
     data = reset_paper_portfolio(mode=mode)
+    return JSONResponse(content=data)
+
+@app.get("/api/paper-trading/history")
+def api_paper_trading_history(mode: Optional[str] = None, limit: int = 200):
+    data = get_paper_history_report(mode=mode, limit=limit)
     return JSONResponse(content=data)
 
 @app.api_route("/googlecfdf6c55ac54d220.html", methods=["GET", "HEAD"])

@@ -104,6 +104,32 @@ def init_db():
         )
         """)
 
+        conn.execute("""
+        CREATE TABLE IF NOT EXISTS paper_trade_history (
+            trade_id TEXT PRIMARY KEY,
+            mode TEXT NOT NULL,
+            trade_date TEXT NOT NULL,
+            symbol TEXT NOT NULL,
+            side TEXT NOT NULL,
+            status TEXT NOT NULL,
+            quantity INTEGER DEFAULT 0,
+            lots INTEGER DEFAULT 0,
+            entry_price REAL DEFAULT 0,
+            exit_price REAL DEFAULT 0,
+            amount_used REAL DEFAULT 0,
+            notional_value REAL DEFAULT 0,
+            pnl REAL DEFAULT 0,
+            pnl_pct REAL DEFAULT 0,
+            exit_reason TEXT DEFAULT '',
+            source TEXT DEFAULT '',
+            headline TEXT DEFAULT '',
+            conviction_score INTEGER DEFAULT 0,
+            opened_at TEXT DEFAULT '',
+            closed_at TEXT DEFAULT '',
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+        """)
+
         conn.commit()
 
     pg_url = _get_postgres_url()
@@ -115,6 +141,31 @@ def init_db():
                     CREATE TABLE IF NOT EXISTS paper_trading_state (
                         mode_key TEXT PRIMARY KEY,
                         state_json TEXT NOT NULL,
+                        updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+                    )
+                    """)
+                    cur.execute("""
+                    CREATE TABLE IF NOT EXISTS paper_trade_history (
+                        trade_id TEXT PRIMARY KEY,
+                        mode TEXT NOT NULL,
+                        trade_date TEXT NOT NULL,
+                        symbol TEXT NOT NULL,
+                        side TEXT NOT NULL,
+                        status TEXT NOT NULL,
+                        quantity INTEGER DEFAULT 0,
+                        lots INTEGER DEFAULT 0,
+                        entry_price REAL DEFAULT 0,
+                        exit_price REAL DEFAULT 0,
+                        amount_used REAL DEFAULT 0,
+                        notional_value REAL DEFAULT 0,
+                        pnl REAL DEFAULT 0,
+                        pnl_pct REAL DEFAULT 0,
+                        exit_reason TEXT DEFAULT '',
+                        source TEXT DEFAULT '',
+                        headline TEXT DEFAULT '',
+                        conviction_score INTEGER DEFAULT 0,
+                        opened_at TEXT DEFAULT '',
+                        closed_at TEXT DEFAULT '',
                         updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
                     )
                     """)
@@ -185,6 +236,32 @@ def save_accumulation_stock(stock: Dict[str, Any]):
         )
         """)
 
+        conn.execute("""
+        CREATE TABLE IF NOT EXISTS paper_trade_history (
+            trade_id TEXT PRIMARY KEY,
+            mode TEXT NOT NULL,
+            trade_date TEXT NOT NULL,
+            symbol TEXT NOT NULL,
+            side TEXT NOT NULL,
+            status TEXT NOT NULL,
+            quantity INTEGER DEFAULT 0,
+            lots INTEGER DEFAULT 0,
+            entry_price REAL DEFAULT 0,
+            exit_price REAL DEFAULT 0,
+            amount_used REAL DEFAULT 0,
+            notional_value REAL DEFAULT 0,
+            pnl REAL DEFAULT 0,
+            pnl_pct REAL DEFAULT 0,
+            exit_reason TEXT DEFAULT '',
+            source TEXT DEFAULT '',
+            headline TEXT DEFAULT '',
+            conviction_score INTEGER DEFAULT 0,
+            opened_at TEXT DEFAULT '',
+            closed_at TEXT DEFAULT '',
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+        """)
+
         conn.commit()
 
     pg_url = _get_postgres_url()
@@ -196,6 +273,31 @@ def save_accumulation_stock(stock: Dict[str, Any]):
                     CREATE TABLE IF NOT EXISTS paper_trading_state (
                         mode_key TEXT PRIMARY KEY,
                         state_json TEXT NOT NULL,
+                        updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+                    )
+                    """)
+                    cur.execute("""
+                    CREATE TABLE IF NOT EXISTS paper_trade_history (
+                        trade_id TEXT PRIMARY KEY,
+                        mode TEXT NOT NULL,
+                        trade_date TEXT NOT NULL,
+                        symbol TEXT NOT NULL,
+                        side TEXT NOT NULL,
+                        status TEXT NOT NULL,
+                        quantity INTEGER DEFAULT 0,
+                        lots INTEGER DEFAULT 0,
+                        entry_price REAL DEFAULT 0,
+                        exit_price REAL DEFAULT 0,
+                        amount_used REAL DEFAULT 0,
+                        notional_value REAL DEFAULT 0,
+                        pnl REAL DEFAULT 0,
+                        pnl_pct REAL DEFAULT 0,
+                        exit_reason TEXT DEFAULT '',
+                        source TEXT DEFAULT '',
+                        headline TEXT DEFAULT '',
+                        conviction_score INTEGER DEFAULT 0,
+                        opened_at TEXT DEFAULT '',
+                        closed_at TEXT DEFAULT '',
                         updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
                     )
                     """)
@@ -306,6 +408,32 @@ def save_announcement(data: Dict[str, Any]):
         )
         """)
 
+        conn.execute("""
+        CREATE TABLE IF NOT EXISTS paper_trade_history (
+            trade_id TEXT PRIMARY KEY,
+            mode TEXT NOT NULL,
+            trade_date TEXT NOT NULL,
+            symbol TEXT NOT NULL,
+            side TEXT NOT NULL,
+            status TEXT NOT NULL,
+            quantity INTEGER DEFAULT 0,
+            lots INTEGER DEFAULT 0,
+            entry_price REAL DEFAULT 0,
+            exit_price REAL DEFAULT 0,
+            amount_used REAL DEFAULT 0,
+            notional_value REAL DEFAULT 0,
+            pnl REAL DEFAULT 0,
+            pnl_pct REAL DEFAULT 0,
+            exit_reason TEXT DEFAULT '',
+            source TEXT DEFAULT '',
+            headline TEXT DEFAULT '',
+            conviction_score INTEGER DEFAULT 0,
+            opened_at TEXT DEFAULT '',
+            closed_at TEXT DEFAULT '',
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+        """)
+
         conn.commit()
 
     pg_url = _get_postgres_url()
@@ -317,6 +445,31 @@ def save_announcement(data: Dict[str, Any]):
                     CREATE TABLE IF NOT EXISTS paper_trading_state (
                         mode_key TEXT PRIMARY KEY,
                         state_json TEXT NOT NULL,
+                        updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+                    )
+                    """)
+                    cur.execute("""
+                    CREATE TABLE IF NOT EXISTS paper_trade_history (
+                        trade_id TEXT PRIMARY KEY,
+                        mode TEXT NOT NULL,
+                        trade_date TEXT NOT NULL,
+                        symbol TEXT NOT NULL,
+                        side TEXT NOT NULL,
+                        status TEXT NOT NULL,
+                        quantity INTEGER DEFAULT 0,
+                        lots INTEGER DEFAULT 0,
+                        entry_price REAL DEFAULT 0,
+                        exit_price REAL DEFAULT 0,
+                        amount_used REAL DEFAULT 0,
+                        notional_value REAL DEFAULT 0,
+                        pnl REAL DEFAULT 0,
+                        pnl_pct REAL DEFAULT 0,
+                        exit_reason TEXT DEFAULT '',
+                        source TEXT DEFAULT '',
+                        headline TEXT DEFAULT '',
+                        conviction_score INTEGER DEFAULT 0,
+                        opened_at TEXT DEFAULT '',
+                        closed_at TEXT DEFAULT '',
                         updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
                     )
                     """)
@@ -413,6 +566,221 @@ def save_paper_trading_state(state: Dict[str, Any]) -> bool:
     except Exception as e:
         print(f"[DB] SQLite save_paper_trading_state error: {e}")
         return saved_remote
+
+
+def upsert_paper_trades_history(mode: str, trades: List[Dict[str, Any]]) -> None:
+    """Upserts today's and closed paper trades into the persistent trade history table."""
+    if not trades:
+        return
+    rows = []
+    for t in trades:
+        tid = str(t.get("id") or "").strip()
+        sym = str(t.get("symbol") or "").strip().upper()
+        t_date = str(t.get("trade_date") or "").strip()
+        if not tid or not sym or not t_date:
+            continue
+        status = str(t.get("status") or "OPEN").upper()
+        entry_px = float(t.get("entry_price") or 0.0)
+        exit_px = float(t.get("exit_price") or t.get("current_price") or entry_px)
+        qty = int(t.get("quantity") or 0)
+        lots = int(t.get("lots") or 0)
+        notional = float(t.get("notional_value") or (entry_px * qty))
+        amount_used = float(t.get("est_margin") or notional)
+        pnl_val = float(t.get("realized_pnl") if status == "CLOSED" and t.get("realized_pnl") is not None else (t.get("pnl") or 0.0))
+        pnl_pct = float(t.get("pnl_pct") or 0.0)
+        rows.append((
+            tid,
+            mode,
+            t_date,
+            sym,
+            str(t.get("option_type") or t.get("side") or "LONG"),
+            status,
+            qty,
+            lots,
+            round(entry_px, 2),
+            round(exit_px, 2),
+            round(amount_used, 2),
+            round(notional, 2),
+            round(pnl_val, 2),
+            round(pnl_pct, 2),
+            str(t.get("exit_reason") or ""),
+            str(t.get("news_source") or t.get("source") or ""),
+            str(t.get("news_headline") or t.get("headline") or "")[:240],
+            int(t.get("conviction_score") or 0),
+            str(t.get("opened_at") or ""),
+            str(t.get("closed_at") or ""),
+        ))
+
+    if not rows:
+        return
+
+    pg_url = _get_postgres_url()
+    if pg_url and psycopg2 is not None:
+        try:
+            with psycopg2.connect(pg_url, connect_timeout=8) as pg_conn:
+                with pg_conn.cursor() as cur:
+                    for r in rows:
+                        cur.execute(
+                            """
+                            INSERT INTO paper_trade_history (
+                                trade_id, mode, trade_date, symbol, side, status,
+                                quantity, lots, entry_price, exit_price, amount_used,
+                                notional_value, pnl, pnl_pct, exit_reason, source,
+                                headline, conviction_score, opened_at, closed_at, updated_at
+                            ) VALUES (
+                                %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                                %s, %s, %s, %s, %s, %s, %s, %s, CURRENT_TIMESTAMP
+                            )
+                            ON CONFLICT (trade_id) DO UPDATE SET
+                                status = EXCLUDED.status,
+                                quantity = EXCLUDED.quantity,
+                                lots = EXCLUDED.lots,
+                                entry_price = EXCLUDED.entry_price,
+                                exit_price = EXCLUDED.exit_price,
+                                amount_used = EXCLUDED.amount_used,
+                                notional_value = EXCLUDED.notional_value,
+                                pnl = EXCLUDED.pnl,
+                                pnl_pct = EXCLUDED.pnl_pct,
+                                exit_reason = EXCLUDED.exit_reason,
+                                closed_at = EXCLUDED.closed_at,
+                                updated_at = CURRENT_TIMESTAMP
+                            """,
+                            r,
+                        )
+                pg_conn.commit()
+        except Exception as e:
+            print(f"[DB] Postgres upsert_paper_trades_history error: {e}")
+
+    try:
+        with get_connection() as conn:
+            conn.executemany(
+                """
+                INSERT OR REPLACE INTO paper_trade_history (
+                    trade_id, mode, trade_date, symbol, side, status,
+                    quantity, lots, entry_price, exit_price, amount_used,
+                    notional_value, pnl, pnl_pct, exit_reason, source,
+                    headline, conviction_score, opened_at, closed_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                """,
+                rows,
+            )
+            conn.commit()
+    except Exception as e:
+        print(f"[DB] SQLite upsert_paper_trades_history error: {e}")
+
+
+def get_paper_trade_history(mode: Optional[str] = None, limit: int = 200) -> Dict[str, Any]:
+    """Returns persistent trade history rows and day-by-day capital & P&L summaries."""
+    cols = (
+        "trade_id, mode, trade_date, symbol, side, status, quantity, lots, "
+        "entry_price, exit_price, amount_used, notional_value, pnl, pnl_pct, "
+        "exit_reason, source, headline, conviction_score, opened_at, closed_at"
+    )
+    records: List[Dict[str, Any]] = []
+    pg_url = _get_postgres_url()
+    loaded_pg = False
+    if pg_url and psycopg2 is not None:
+        try:
+            with psycopg2.connect(pg_url, connect_timeout=8) as pg_conn:
+                with pg_conn.cursor() as cur:
+                    if mode:
+                        cur.execute(
+                            f"SELECT {cols} FROM paper_trade_history WHERE mode = %s ORDER BY trade_date DESC, updated_at DESC LIMIT %s",
+                            (mode, limit),
+                        )
+                    else:
+                        cur.execute(
+                            f"SELECT {cols} FROM paper_trade_history ORDER BY trade_date DESC, updated_at DESC LIMIT %s",
+                            (limit,),
+                        )
+                    col_names = [c.strip() for c in cols.split(",")]
+                    for row in cur.fetchall():
+                        records.append(dict(zip(col_names, row)))
+                    loaded_pg = True
+        except Exception as e:
+            print(f"[DB] Postgres get_paper_trade_history error: {e}")
+
+    if not loaded_pg:
+        try:
+            with get_connection() as conn:
+                if mode:
+                    q_rows = conn.execute(
+                        f"SELECT {cols} FROM paper_trade_history WHERE mode = ? ORDER BY trade_date DESC, updated_at DESC LIMIT ?",
+                        (mode, limit),
+                    ).fetchall()
+                else:
+                    q_rows = conn.execute(
+                        f"SELECT {cols} FROM paper_trade_history ORDER BY trade_date DESC, updated_at DESC LIMIT ?",
+                        (limit,),
+                    ).fetchall()
+                records = [dict(r) for r in q_rows]
+        except Exception as e:
+            print(f"[DB] SQLite get_paper_trade_history error: {e}")
+
+    by_day: Dict[str, Dict[str, Any]] = {}
+    total_amt = 0.0
+    total_pnl = 0.0
+    total_wins = 0
+    total_losses = 0
+
+    for rec in records:
+        d = rec["trade_date"]
+        amt = float(rec.get("amount_used") or 0.0)
+        pnl = float(rec.get("pnl") or 0.0)
+        st = rec.get("status")
+        if st != "PENDING_OPEN":
+            total_amt += amt
+            total_pnl += pnl
+            if pnl > 0:
+                total_wins += 1
+            elif pnl < 0:
+                total_losses += 1
+        day = by_day.setdefault(d, {
+            "trade_date": d,
+            "trades_count": 0,
+            "open_count": 0,
+            "closed_count": 0,
+            "amount_used": 0.0,
+            "total_pnl": 0.0,
+            "wins": 0,
+            "losses": 0,
+            "roi_pct": 0.0,
+        })
+        day["trades_count"] += 1
+        if st == "OPEN":
+            day["open_count"] += 1
+        elif st == "CLOSED":
+            day["closed_count"] += 1
+        if st != "PENDING_OPEN":
+            day["amount_used"] += amt
+            day["total_pnl"] += pnl
+            if pnl > 0:
+                day["wins"] += 1
+            elif pnl < 0:
+                day["losses"] += 1
+
+    daily_summary = []
+    for d in sorted(by_day.keys(), reverse=True):
+        item = by_day[d]
+        item["amount_used"] = round(item["amount_used"], 2)
+        item["total_pnl"] = round(item["total_pnl"], 2)
+        item["roi_pct"] = round((item["total_pnl"] / item["amount_used"]) * 100.0, 2) if item["amount_used"] > 0 else 0.0
+        daily_summary.append(item)
+
+    return {
+        "status": "OK",
+        "mode": mode or "all",
+        "totals": {
+            "trades_count": len(records),
+            "amount_used": round(total_amt, 2),
+            "total_pnl": round(total_pnl, 2),
+            "wins": total_wins,
+            "losses": total_losses,
+            "roi_pct": round((total_pnl / total_amt) * 100.0, 2) if total_amt > 0 else 0.0,
+        },
+        "daily_summary": daily_summary,
+        "trades": records,
+    }
 
 
 # Auto-initialize on import

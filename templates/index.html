@@ -2224,9 +2224,29 @@
 
         function PaperTradingView({ mode = 'fno', data, loading, onRefresh, onAutoPick, onUpdateQty, onCloseTrade, onReset }) {
             const [expandedId, setExpandedId] = useState(null);
+            const [historyData, setHistoryData] = useState(null);
+            const [loadingHistory, setLoadingHistory] = useState(false);
+            const [historyFilter, setHistoryFilter] = useState('ALL');
             const isFnoMode = mode === 'fno';
             const isOptionsMode = mode === 'options';
             const isLotMode = isFnoMode || isOptionsMode;
+
+            const loadDbHistory = async () => {
+                setLoadingHistory(true);
+                try {
+                    const res = await fetch(`/api/paper-trading/history?mode=${mode}&limit=200`);
+                    const json = await res.json();
+                    setHistoryData(json);
+                } catch (e) {
+                    console.error('Failed to load DB trade history:', e);
+                } finally {
+                    setLoadingHistory(false);
+                }
+            };
+
+            useEffect(() => {
+                loadDbHistory();
+            }, [mode, data?.updated_at]);
             const summary = (data && data.summary) || {};
             const trades = (data && data.trades) || [];
             const closedTrades = (data && data.closed_trades) || [];
@@ -2548,6 +2568,139 @@
                             </div>
                         </div>
                     )}
+
+                    {/* DB Trade History & Daily Capital / Profit Ledger */}
+                    <div className="bg-gray-900/90 border border-gray-800 rounded-xl overflow-hidden">
+                        <div className="px-4 py-3 border-b border-gray-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                            <div className="flex items-center space-x-3 flex-wrap gap-y-1">
+                                <span className="text-xs font-bold text-white flex items-center space-x-1.5">
+                                    <i className="fa-solid fa-database text-blue-400"></i>
+                                    <span>Database Trade Ledger &amp; Past History</span>
+                                </span>
+                                {historyData && historyData.totals && (
+                                    <span className="text-[11px] text-gray-400 tabular-nums">
+                                        All-Time Capital: <strong className="text-gray-200">₹{Number(historyData.totals.amount_used || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}</strong>
+                                        {' · '}
+                                        Net P&amp;L: <strong className={Number(historyData.totals.total_pnl || 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
+                                            {Number(historyData.totals.total_pnl || 0) >= 0 ? '+' : ''}₹{Number(historyData.totals.total_pnl || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ({historyData.totals.roi_pct >= 0 ? '+' : ''}{historyData.totals.roi_pct}%)
+                                        </strong>
+                                    </span>
+                                )}
+                            </div>
+                            <div className="flex items-center space-x-2">
+                                <button
+                                    type="button"
+                                    onClick={() => setHistoryFilter('TODAY')}
+                                    className={`px-2.5 py-1 rounded text-[11px] font-semibold ${historyFilter === 'TODAY' ? 'bg-blue-600 text-white' : 'bg-gray-800 text-gray-400 hover:text-white'}`}>
+                                    Today
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setHistoryFilter('ALL')}
+                                    className={`px-2.5 py-1 rounded text-[11px] font-semibold ${historyFilter === 'ALL' ? 'bg-blue-600 text-white' : 'bg-gray-800 text-gray-400 hover:text-white'}`}>
+                                    All Days
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={loadDbHistory}
+                                    disabled={loadingHistory}
+                                    className="px-2.5 py-1 rounded bg-gray-800 hover:bg-gray-700 text-gray-300 text-[11px] font-semibold border border-gray-700">
+                                    <i className={`fa-solid fa-arrows-rotate mr-1 ${loadingHistory ? 'fa-spin' : ''}`}></i>
+                                    Sync DB
+                                </button>
+                            </div>
+                        </div>
+
+                        {historyData && historyData.daily_summary && historyData.daily_summary.length > 0 && (
+                            <div className="overflow-x-auto border-b border-gray-800">
+                                <table className="w-full text-xs text-left border-collapse">
+                                    <thead className="text-[11px] text-gray-400 bg-gray-950/60 border-b border-gray-800">
+                                        <tr>
+                                            <th className="py-2 px-4">Date</th>
+                                            <th className="py-2 px-4 text-right">Trades</th>
+                                            <th className="py-2 px-4 text-right">Capital Used</th>
+                                            <th className="py-2 px-4 text-right">Profit / Loss</th>
+                                            <th className="py-2 px-4 text-right">ROI %</th>
+                                            <th className="py-2 px-4 text-right">W / L</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-gray-800/60">
+                                        {historyData.daily_summary
+                                            .filter(d => historyFilter !== 'TODAY' || d.trade_date === (historyData.today_date || data?.trade_date))
+                                            .map(d => {
+                                                const pos = Number(d.total_pnl || 0) >= 0;
+                                                const isToday = d.trade_date === (historyData.today_date || data?.trade_date);
+                                                return (
+                                                    <tr key={d.trade_date} className="hover:bg-gray-800/30">
+                                                        <td className="py-2 px-4 font-mono text-gray-200">
+                                                            {d.trade_date} {isToday && <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-300 font-sans font-semibold">TODAY</span>}
+                                                        </td>
+                                                        <td className="py-2 px-4 text-right tabular-nums text-gray-300">{d.trades_count}</td>
+                                                        <td className="py-2 px-4 text-right tabular-nums text-gray-200">₹{Number(d.amount_used || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}</td>
+                                                        <td className={`py-2 px-4 text-right font-bold tabular-nums ${pos ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                                            {pos ? '+' : ''}₹{Number(d.total_pnl || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                                        </td>
+                                                        <td className={`py-2 px-4 text-right tabular-nums ${pos ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                                            {d.roi_pct >= 0 ? '+' : ''}{d.roi_pct}%
+                                                        </td>
+                                                        <td className="py-2 px-4 text-right tabular-nums text-gray-400">{d.wins}W / {d.losses}L</td>
+                                                    </tr>
+                                                );
+                                            })}
+                                    </tbody>
+                                </table>
+                            </div>
+                        )}
+
+                        {historyData && historyData.trades && historyData.trades.length > 0 ? (
+                            <div className="overflow-x-auto max-h-96 overflow-y-auto">
+                                <table className="w-full text-xs text-left border-collapse">
+                                    <thead className="text-[11px] text-gray-400 bg-gray-950/40 border-b border-gray-800 sticky top-0">
+                                        <tr>
+                                            <th className="py-2 px-4">Date</th>
+                                            <th className="py-2 px-4">Stock</th>
+                                            <th className="py-2 px-4 text-right">Qty</th>
+                                            <th className="py-2 px-4 text-right">Amount Used</th>
+                                            <th className="py-2 px-4 text-right">Entry → Exit/LTP</th>
+                                            <th className="py-2 px-4 text-right">P&amp;L</th>
+                                            <th className="py-2 px-4 text-right">Status</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-gray-800/60">
+                                        {historyData.trades
+                                            .filter(ht => historyFilter !== 'TODAY' || ht.trade_date === (historyData.today_date || data?.trade_date))
+                                            .map(ht => {
+                                                const pos = Number(ht.pnl || 0) >= 0;
+                                                return (
+                                                    <tr key={ht.trade_id} className="hover:bg-gray-800/30">
+                                                        <td className="py-2 px-4 font-mono text-gray-400 whitespace-nowrap">{ht.trade_date}</td>
+                                                        <td className="py-2 px-4">
+                                                            <span className="font-bold text-white">{ht.symbol}</span>
+                                                            <span className={`ml-1.5 text-[10px] font-bold ${ht.side === 'SHORT' || ht.side === 'PE' ? 'text-rose-400' : 'text-emerald-400'}`}>{ht.side}</span>
+                                                            {ht.source && <div className="text-[10px] text-gray-500 truncate max-w-[200px]">{ht.source}</div>}
+                                                        </td>
+                                                        <td className="py-2 px-4 text-right tabular-nums text-gray-300">{ht.quantity}{ht.lots > 0 ? ` (${ht.lots}L)` : ''}</td>
+                                                        <td className="py-2 px-4 text-right tabular-nums text-gray-200">₹{Number(ht.amount_used || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}</td>
+                                                        <td className="py-2 px-4 text-right tabular-nums text-gray-300 whitespace-nowrap">₹{ht.entry_price} → ₹{ht.exit_price}</td>
+                                                        <td className={`py-2 px-4 text-right font-bold tabular-nums whitespace-nowrap ${pos ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                                            {pos ? '+' : ''}₹{Number(ht.pnl || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                                            <span className="text-[10px] font-normal ml-1">({ht.pnl_pct >= 0 ? '+' : ''}{ht.pnl_pct}%)</span>
+                                                        </td>
+                                                        <td className="py-2 px-4 text-right text-[10px] text-gray-400 whitespace-nowrap">
+                                                            {ht.exit_reason || ht.status}
+                                                        </td>
+                                                    </tr>
+                                                );
+                                            })}
+                                    </tbody>
+                                </table>
+                            </div>
+                        ) : (
+                            <div className="text-center py-8 text-xs text-gray-500">
+                                {loadingHistory ? 'Loading database history...' : 'No trade history recorded yet — trades will appear here automatically once opened.'}
+                            </div>
+                        )}
+                    </div>
                 </div>
             );
         }

@@ -8,7 +8,12 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from database import load_paper_trading_state, save_paper_trading_state
+from database import (
+    get_paper_trade_history,
+    load_paper_trading_state,
+    save_paper_trading_state,
+    upsert_paper_trades_history,
+)
 from fno_service import (
     NSE_FNO_SYMBOLS,
     _bs_option_greeks,
@@ -42,6 +47,29 @@ YAHOO_HEADERS = {
         "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
     )
 }
+
+
+_LAST_HISTORY_SYNC: Dict[str, float] = {}
+
+
+def _sync_history_if_needed(mode: str, trades: List[Dict[str, Any]], force: bool = False) -> None:
+    if not trades:
+        return
+    now_ts = time.time()
+    if not force and (now_ts - _LAST_HISTORY_SYNC.get(mode, 0.0)) < 60.0:
+        return
+    _LAST_HISTORY_SYNC[mode] = now_ts
+    try:
+        upsert_paper_trades_history(mode, trades)
+    except Exception as e:
+        print(f"[Paper Trading] History sync error: {e}")
+
+
+def get_paper_history_report(mode: Optional[str] = None, limit: int = 200) -> Dict[str, Any]:
+    norm_mode = _normalize_mode(mode) if mode else None
+    rep = get_paper_trade_history(mode=norm_mode, limit=limit)
+    rep["today_date"] = _get_display_session_date()
+    return rep
 
 
 def _normalize_mode(mode: str) -> str:
@@ -1388,6 +1416,8 @@ def get_paper_portfolio(mode: str = "fno", auto_create: bool = True) -> Dict[str
     wins = sum(1 for t in enriched_trades if t.get("status") != "PENDING_OPEN" and t["pnl"] > 0)
     losses = sum(1 for t in enriched_trades if t.get("status") != "PENDING_OPEN" and t["pnl"] < 0)
 
+    _sync_history_if_needed(mode, enriched_trades + enriched_closed, force=False)
+
     return {
         "status": "OK",
         "mode": mode,
@@ -1443,6 +1473,7 @@ def update_paper_trade_qty(
         if updated:
             store[mode] = bucket
             _save_paper_store(store)
+            _sync_history_if_needed(mode, bucket.get("trades", []), force=True)
     return get_paper_portfolio(mode=mode, auto_create=False)
 
 
@@ -1482,6 +1513,7 @@ def close_paper_trade(trade_id: str, mode: str = "fno") -> Dict[str, Any]:
 
         store[mode] = bucket
         _save_paper_store(store)
+        _sync_history_if_needed(mode, bucket.get("trades", []) + bucket.get("closed_trades", []), force=True)
     return get_paper_portfolio(mode=mode, auto_create=False)
 
 
