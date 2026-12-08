@@ -93,7 +93,7 @@ def get_market_status(now_ist: Optional[datetime] = None) -> Dict[str, Any]:
             "label": "Market Closed (Weekend) — Queued for Next 09:15 AM Open",
         }
     m_open = now_ist.replace(hour=9, minute=15, second=0, microsecond=0)
-    m_open_end = now_ist.replace(hour=9, minute=20, second=59, microsecond=999999)
+    m_open_end = now_ist.replace(hour=9, minute=29, second=59, microsecond=999999)
     m_close = now_ist.replace(hour=15, minute=30, second=0, microsecond=0)
 
     if now_ist < m_open:
@@ -101,14 +101,14 @@ def get_market_status(now_ist: Optional[datetime] = None) -> Dict[str, Any]:
             "is_open": False,
             "is_opening_window": False,
             "phase": "PRE_MARKET",
-            "label": "Pre-Market — Queued for 09:15 AM Open",
+            "label": "Pre-Market — Queued for 09:30 AM Confirmation",
         }
     if m_open <= now_ist <= m_open_end:
         return {
             "is_open": True,
             "is_opening_window": True,
             "phase": "OPENING_WINDOW",
-            "label": "Market Open (09:15–09:20 Entry Window)",
+            "label": "09:15–09:30 AM Wait (Avoiding Morning Gap Traps)",
         }
     if m_open_end < now_ist <= m_close:
         return {
@@ -933,21 +933,30 @@ def _build_trade_from_catalyst(
     if current_price <= 0:
         return None
 
-    # Real-price execution rule (zero hindsight / zero assumption):
-    # - During 09:15-09:20 opening window: enter at real today's open_price (status=OPEN)
-    # - During live market after 09:20: enter at real live current_price (status=OPEN, starts at ₹0 P&L)
-    # - When market is closed: queue as PENDING_OPEN at last LTP (status=PENDING_OPEN, ₹0 P&L until 09:15 open)
-    if market.get("is_open"):
-        exec_price = open_price if (market.get("is_opening_window") and open_price > 0) else current_price
+    # Real-price execution rule (09:30 AM Confirmation):
+    # - During 09:15-09:30 opening window: stay PENDING_OPEN until first 15m candle settles
+    # - After 09:30 AM: enter OPEN only if price confirms vs 09:15 open (LONG >= open, SHORT <= open);
+    #   otherwise stay PENDING_OPEN until confirmed
+    # - When market is closed: queue as PENDING_OPEN until 09:30 AM confirmation
+    direction = item.get("classification", {}).get("direction", "MODERATE_BULLISH")
+    is_bearish = "BEARISH" in direction
+    confirmed_dir = (
+        (current_price <= open_price * 1.001) if is_bearish else (current_price >= open_price * 0.999)
+    ) if open_price > 0 else True
+
+    if market.get("is_open") and not market.get("is_opening_window") and confirmed_dir:
+        exec_price = current_price
         status = "OPEN"
-        exec_label = "at 09:15 AM Open" if market.get("is_opening_window") else "at Live Market Price"
+        exec_label = f"09:30+ Confirmed @ Live ₹{current_price}"
+    elif market.get("is_open"):
+        exec_price = current_price
+        status = "PENDING_OPEN"
+        exec_label = "Waiting for 09:30 AM Confirmation" if market.get("is_opening_window") else f"Waiting Confirmation (LTP ₹{current_price} vs Open ₹{open_price})"
     else:
         exec_price = current_price
         status = "PENDING_OPEN"
-        exec_label = "Queued for Next 09:15 AM Open"
+        exec_label = "Queued for 09:30 AM Confirmation"
 
-    direction = item.get("classification", {}).get("direction", "MODERATE_BULLISH")
-    is_bearish = "BEARISH" in direction
     side = "SHORT" if is_bearish else "LONG"
 
     extra_fields: Dict[str, Any] = {}
@@ -1285,8 +1294,9 @@ def get_paper_portfolio(mode: str = "fno", auto_create: bool = True) -> Dict[str
                 for sym, oc_info in zip(active_symbols, oc_results):
                     live_oc_map[sym] = oc_info
 
-    # If market is now open, activate any PENDING_OPEN trades queued for this session at 09:15/live LTP.
-    if market.get("is_open"):
+    # After 09:30 AM IST (once 15-min opening range settles), activate PENDING_OPEN trades
+    # ONLY if price confirms vs 09:15 open (LONG/CE >= open, SHORT/PE <= open).
+    if market.get("is_open") and not market.get("is_opening_window"):
         with _PAPER_STORE_LOCK:
             store = _load_paper_store()
             bucket = store.get(mode) or _empty_bucket()
@@ -1298,13 +1308,17 @@ def get_paper_portfolio(mode: str = "fno", auto_create: bool = True) -> Dict[str
                     pinfo = live_map.get(t["symbol"], {})
                     real_open = pinfo.get("open_price") or pinfo.get("current_price") or t.get("spot_entry") or t.get("entry_price") or 0.0
                     real_live = pinfo.get("current_price") or real_open
-                    # Zero-hindsight execution: use real_open only during 09:15-09:20 opening window;
-                    # if executed after 09:20, use real_live at the exact time of execution (₹0 starting P&L).
-                    exec_spot = real_open if (market.get("is_opening_window") and real_open > 0) else real_live
+                    is_bear = (t.get("option_type") == "PE") if mode == "options" else (t.get("side") == "SHORT")
+                    confirmed = (
+                        (real_live <= real_open * 1.001) if is_bear else (real_live >= real_open * 0.999)
+                    ) if real_open > 0 else True
+                    if not confirmed:
+                        t["entry_note"] = f"Waiting Confirmation (LTP ₹{real_live} vs Open ₹{real_open})"
+                        continue
+                    exec_spot = real_live
                     if exec_spot > 0:
                         if mode == "options":
                             oc_info = live_oc_map.get(t["symbol"]) or _get_cached_option_chain(t["symbol"])
-                            is_bear = (t.get("option_type", "CE") == "PE")
                             opt_sel = _select_optimal_option_contract(t["symbol"], exec_spot, is_bear, oc_data=oc_info)
                             if opt_sel.get("unavailable"):
                                 continue
@@ -1332,11 +1346,11 @@ def get_paper_portfolio(mode: str = "fno", auto_create: bool = True) -> Dict[str
                             t["spot_current"] = round(float(opt_sel.get("spot_live") or real_live), 2)
                             t["entry_price"] = entry_prem
                             t["current_price"] = entry_prem
-                            t["entry_note"] = f"Bought {strike} {opt_type} ({opt_sel['strike_tier']}) @ NSE LTP ₹{entry_prem}"
+                            t["entry_note"] = f"09:30+ Confirmed: {strike} {opt_type} ({opt_sel['strike_tier']}) @ NSE LTP ₹{entry_prem}"
                         else:
                             t["entry_price"] = round(float(exec_spot), 2)
                             t["current_price"] = round(float(real_live), 2)
-                            t["entry_note"] = "Executed at 09:15 AM Open" if market.get("is_opening_window") else "Executed at Live Market Price"
+                            t["entry_note"] = f"09:30+ Confirmed @ ₹{round(float(exec_spot), 2)} (Open ₹{round(float(real_open), 2)})"
                         t["trade_date"] = session_date
                         t["status"] = "OPEN"
                         t["notional_value"] = round(t["entry_price"] * int(t.get("quantity") or 0), 2)
