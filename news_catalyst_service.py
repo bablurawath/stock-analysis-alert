@@ -40,8 +40,8 @@ COMPANY_ALIASES = {
     "STATE BANK OF INDIA": "SBIN", "SBI ": "SBIN",
     "LARSEN & TOUBRO": "LT", "LARSEN": "LT", "L&T": "LT", "ITC ": "ITC", "AXIS BANK": "AXISBANK",
     "KOTAK": "KOTAKBANK", "MARUTI": "MARUTI", "BAJAJ FINANCE": "BAJFINANCE", "ASIAN PAINTS": "ASIANPAINT",
-    "HCL TECH": "HCLTECH", "SUN PHARMA": "SUNPHARMA", "TITAN": "TITAN", "ADANI": "ADANIENT",
-    "ADANI ENTERPRISES": "ADANIENT", "ADANI PORTS": "ADANIPORTS", "APL APOLLO": "APLAPOLLO",
+    "HCL TECH": "HCLTECH", "SUN PHARMA": "SUNPHARMA", "TITAN": "TITAN",
+    "ADANI ENTERPRISES": "ADANIENT", "ADANI PORTS": "ADANIPORTS", "ADANI POWER": "ADANIPOWER", "ADANI GREEN": "ADANIGREEN", "APL APOLLO": "APLAPOLLO",
     "ZEE ": "ZEEL", "VEDANTA": "VEDL", "WIPRO": "WIPRO", "NTPC": "NTPC", "POWER GRID": "POWERGRID",
     "COAL INDIA": "COALINDIA", "TATA POWER": "TATAPOWER", "BHEL": "BHEL", "SAIL": "SAIL",
     "JINDAL STEEL": "JINDALSTEL", "JSW STEEL": "JSWSTEEL", "HINDALCO": "HINDALCO", "DLF": "DLF",
@@ -869,41 +869,47 @@ def fetch_financial_news_rss() -> List[Dict[str, Any]]:
                 if not title or title in seen_titles:
                     continue
 
-                # Skip generic multi-stock roundup / market wrap articles that cause false ticker matches
+                # Skip generic multi-stock roundup / market wrap / auto-screener articles
                 title_lower = title.lower()
-                if any(rw in title_lower for rw in [
-                    "stocks to watch", "top stocks", "stocks in news", "stocks in focus",
-                    "stocks to buy", "buzzing stocks", "gainers and losers", "share market live",
-                    "market wrap", "closing bell", "opening bell", "mid-cap stocks", "small-cap stocks",
-                    "penny stocks", "multibagger", "brokerage calls", "buy or sell",
-                ]):
+                if (
+                    title.count(",") >= 2
+                    or ("among " in title_lower and "stock" in title_lower)
+                    or "other stocks" in title_lower
+                    or any(rw in title_lower for rw in [
+                        "stocks to watch", "top stocks", "stocks in news", "stocks in focus",
+                        "stocks to buy", "buzzing stocks", "gainers and losers", "share market live",
+                        "market wrap", "closing bell", "opening bell", "mid-cap stocks", "small-cap stocks",
+                        "penny stocks", "multibagger", "brokerage calls", "buy or sell",
+                    ])
+                ):
                     continue
 
-                # Match with F&O and company aliases
+                # Match with F&O and company aliases (longest alias first) and reject multi-stock headlines
                 title_upper = title.upper()
-                matched_sym = None
+                matched_syms = set()
 
-                # 1. Alias lookup (e.g. Vodafone Idea -> IDEA, Bosch -> BOSCHLTD)
-                for alias, sym in COMPANY_ALIASES.items():
+                for alias, sym in sorted(COMPANY_ALIASES.items(), key=lambda kv: len(kv[0]), reverse=True):
                     clean_alias = alias.strip()
-                    if re.search(rf'(?<![A-Z0-9]){re.escape(clean_alias)}(?![A-Z0-9])', title_upper):
-                        matched_sym = sym
-                        break
+                    if clean_alias and re.search(rf'(?<![A-Z0-9]){re.escape(clean_alias)}(?![A-Z0-9])', title_upper):
+                        matched_syms.add(sym)
 
-                # 2. Direct symbol match
-                if not matched_sym:
-                    for sym in NSE_FNO_SYMBOLS:
-                        if len(sym) >= 3 and (f" {sym} " in f" {title_upper} " or f"({sym})" in title_upper or f"{sym}:" in title_upper):
-                            matched_sym = sym
-                            break
+                for sym in NSE_FNO_SYMBOLS:
+                    if len(sym) >= 3 and (f" {sym} " in f" {title_upper} " or f"({sym})" in title_upper or f"{sym}:" in title_upper):
+                        matched_syms.add(sym)
 
-                if matched_sym and matched_sym in NSE_FNO_SYMBOLS:
+                # Only accept if headline clearly targets ONE single F&O stock (never multi-stock roundups)
+                if len(matched_syms) != 1:
+                    continue
+                matched_sym = next(iter(matched_syms))
+
+                if matched_sym in NSE_FNO_SYMBOLS:
                     seen_titles.add(title)
+                    clean_desc = re.sub(r'<[^>]+>', ' ', desc or '').strip()
                     news_items.append({
                         "source": f"{sname} (Breaking)",
                         "symbol": matched_sym,
                         "title": title,
-                        "desc": desc,
+                        "desc": clean_desc,
                         "url": link,
                         "time_str": pub_date
                     })
