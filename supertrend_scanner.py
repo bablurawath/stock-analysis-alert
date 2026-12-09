@@ -331,6 +331,24 @@ def broadcast_index_1m_supertrend_alerts(force: bool = False) -> Dict[str, Any]:
 _SWING_CACHE: Dict[str, Any] = {}
 _LAST_SWING_BROADCAST_TS: Dict[str, float] = {"1h": 0.0, "1d": 0.0}
 _SMALLCAP100_CACHE: Dict[str, Any] = {"ts": 0.0, "symbols": []}
+_MIDCAP100_CACHE: Dict[str, Any] = {"ts": 0.0, "symbols": []}
+
+NIFTY_MIDCAP_100_FALLBACK = [
+    "ABCAPITAL", "ACC", "APLAPOLLO", "ASHOKLEY", "ASTRAL", "ATGL", "AUBANK", "AUROPHARMA",
+    "BALKRISIND", "BANDHANBNK", "BANKINDIA", "BDL", "BHARATFORG", "BHEL", "BIOCON", "BSE",
+    "COCHINSHIP", "COFORGE", "COLPAL", "CONCOR", "CUMMINSIND", "DALBHARAT", "DEEPAKNTR",
+    "DIXON", "ESCORTS", "EXIDEIND", "FEDERALBNK", "FORTIS", "GICRE", "GLENMARK", "GMRAIRPORT",
+    "GODREJPROP", "GUJGASLTD", "HDFCAMC", "HINDPETRO", "HUDCO", "IDFCFIRSTB", "IGL", "INDHOTEL",
+    "INDIANB", "INDUSTOWER", "IRB", "IRCTC", "IREDA", "JINDALSTEL", "JSL", "JSWINFRA",
+    "JUBLFOOD", "KALYANKJIL", "KEI", "KPITTECH", "LAURUSLABS", "LICHSGFIN", "LTF", "LTTS",
+    "LUPIN", "M&MFIN", "MAHABANK", "MANKIND", "MARICO", "MAXHEALTH", "MAZDOCK", "MFSL",
+    "MOTILALOFS", "MPHASIS", "MRF", "MRPL", "MUTHOOTFIN", "NATIONALUM", "NHPC", "NLCINDIA",
+    "NMDC", "NYKAA", "OBEROIRLTY", "OFSS", "OIL", "PAGEIND", "PATANJALI", "PAYTM",
+    "PERSISTENT", "PETRONET", "PHOENIXLTD", "PIIND", "POLICYBZR", "POLYCAB", "POONAWALLA",
+    "PRESTIGE", "RVNL", "SAIL", "SBICARD", "SJVN", "SOLARINDS", "SONACOMS", "SRF",
+    "SUNDARMFIN", "SUNDRMFAST", "SUPREMEIND", "SUZLON", "TATACOMM", "TATAELXSI", "TATATECH",
+    "TIINDIA", "TORNTPOWER", "UPL", "VOLTAS", "YESBANK"
+]
 
 NIFTY_SMALLCAP_100_FALLBACK = [
     "AARTIIND", "ACUTAAS", "AEGISLOG", "AFFLE", "ARE&M", "AMBER", "ANANDRATHI",
@@ -376,6 +394,31 @@ def get_nifty_smallcap_100_symbols(force: bool = False) -> List[str]:
     except Exception:
         pass
     return _SMALLCAP100_CACHE["symbols"] or sorted(set(NIFTY_SMALLCAP_100_FALLBACK))
+
+
+def get_nifty_midcap_100_symbols(force: bool = False) -> List[str]:
+    """Fetches official NIFTY Midcap 100 symbols from NSE Archives CSV (cached 24h)."""
+    now_ts = time.time()
+    if not force and _MIDCAP100_CACHE["symbols"] and (now_ts - _MIDCAP100_CACHE["ts"] < 86400):
+        return _MIDCAP100_CACHE["symbols"]
+    try:
+        urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+        r = requests.get(
+            "https://nsearchives.nseindia.com/content/indices/ind_niftymidcap100list.csv",
+            headers={"User-Agent": YAHOO_HEADERS["User-Agent"]},
+            verify=False,
+            timeout=10,
+        )
+        if r.status_code == 200 and "Symbol" in r.text:
+            rows = list(csv.DictReader(io.StringIO(r.text)))
+            syms = sorted({x["Symbol"].strip().upper() for x in rows if x.get("Symbol")})
+            if len(syms) >= 80:
+                _MIDCAP100_CACHE["symbols"] = syms
+                _MIDCAP100_CACHE["ts"] = now_ts
+                return syms
+    except Exception:
+        pass
+    return _MIDCAP100_CACHE["symbols"] or sorted(set(NIFTY_MIDCAP_100_FALLBACK))
 
 
 def _analyze_swing_symbol(symbol: str, interval: str = "1h") -> Optional[Dict[str, Any]]:
@@ -522,7 +565,7 @@ def scan_swing_supertrend_218(interval: str = "1h", force_refresh: bool = False,
     """
     iv = "1d" if (interval or "").strip().lower() == "1d" else "1h"
     uni = (universe or "fno").strip().lower()
-    if uni not in ("fno", "smallcap100", "all"):
+    if uni not in ("fno", "smallcap100", "midcap100", "cash", "all"):
         uni = "fno"
     cache_key = f"{iv}_{uni}"
     ttl = 3600 if iv == "1d" else 900
@@ -534,10 +577,15 @@ def scan_swing_supertrend_218(interval: str = "1h", force_refresh: bool = False,
 
     refresh_live_nse_fno_symbols()
     sc100 = set(get_nifty_smallcap_100_symbols())
+    mc100 = set(get_nifty_midcap_100_symbols())
     if uni == "smallcap100":
         targets = sorted(sc100)
+    elif uni == "midcap100":
+        targets = sorted(mc100)
+    elif uni == "cash":
+        targets = sorted(mc100 | sc100)
     elif uni == "all":
-        targets = sorted(NSE_FNO_SYMBOLS | sc100)
+        targets = sorted(NSE_FNO_SYMBOLS | mc100 | sc100)
     else:
         targets = sorted(NSE_FNO_SYMBOLS)
 

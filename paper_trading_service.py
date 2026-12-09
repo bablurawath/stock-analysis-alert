@@ -262,13 +262,17 @@ def get_open_and_live_price(symbol: str) -> Dict[str, float]:
                 float(raw_rm_open if (raw_rm_open is not None and float(raw_rm_open) > 0) else (opens[-1] if opens else current_price)),
                 2,
             )
-            prev_close = round(
-                float(
-                    meta.get("chartPreviousClose")
-                    or (closes[-2] if len(closes) >= 2 else current_price)
-                ),
-                2,
-            )
+            ts_list = res.get("timestamp") or []
+            today_ist = get_ist_now().date()
+            ist_tz = today_ist and get_ist_now().tzinfo
+            last_bar_is_today = bool(ts_list and datetime.fromtimestamp(ts_list[-1], ist_tz).date() == today_ist)
+            if last_bar_is_today and len(closes) >= 2:
+                raw_prev = closes[-2]
+            elif not last_bar_is_today and closes:
+                raw_prev = closes[-1]
+            else:
+                raw_prev = meta.get("regularMarketPreviousClose") or meta.get("previousClose") or (closes[-2] if len(closes) >= 2 else current_price)
+            prev_close = round(float(raw_prev), 2)
             chart_closes = [round(float(c), 2) for c in closes[-20:]]
             result = {
                 "open_price": open_price if open_price > 0 else current_price,
@@ -318,7 +322,9 @@ def _scan_all_equity_news_candidates() -> List[Dict[str, Any]]:
         if not desc.strip() or any(nw in desc_lower for nw in [
             "loss of share", "duplicate share", "trading window", "newspaper",
             "compliance certificate", "investor meet", "analysts/institutional",
-            "postal ballot", "intimation of schedule"
+            "postal ballot", "intimation of schedule",
+            "clarification", "sought clarification",
+            "intimation of board meeting", "notice of board meeting",
         ]):
             continue
         clf = classify_catalyst(desc)
@@ -347,7 +353,7 @@ def _scan_all_equity_news_candidates() -> List[Dict[str, Any]]:
         sym = (it.get("symbol") or "").strip().upper()
         if not sym or sym in seen:
             continue
-        clf = classify_catalyst((it.get("title") or "") + " " + (it.get("desc") or ""))
+        clf = classify_catalyst(it.get("title") or "")
         if not clf.get("is_catalyst"):
             continue
         seen.add(sym)
@@ -673,10 +679,10 @@ def select_top5_news_stocks(mode: str = "fno", force_refresh: bool = True) -> Li
     # Scenario B (All Modes: Stock, F&O Futures, Options Buyer):
     # Always include top 1D Swing ST Breakouts (ST + ADX>25 + 200 EMA + Vol>=1.5x, Score>=75)
     # alongside News+Trend picks up to 5 total; fall back to 1H only if total < 3.
-    # For 'stock' mode: LONG-only and prefer Smallcap 100 / broader cash stocks so it doesn't clone F&O.
+    # For 'stock' mode: LONG-only and prefer Midcap 100 + Smallcap 100 ('cash') before 'all' so it doesn't clone F&O.
     try:
         from supertrend_scanner import scan_swing_supertrend_218
-        uni = "fno" if mode in ("fno", "options") else "smallcap100"
+        uni = "fno" if mode in ("fno", "options") else "cash"
 
         def _append_swing_picks(interval_str: str, target_cap: int, target_uni: str) -> None:
             swing_res = scan_swing_supertrend_218(interval=interval_str, force_refresh=False, universe=target_uni)
@@ -1678,6 +1684,8 @@ def scan_intraday_breaking_paper_trades(max_extra_per_day: int = 3) -> None:
         else:
             pool = _scan_all_equity_news_candidates()
 
+        nifty_regime = _get_nifty_regime()
+        yesterday_start = (now_ist - timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
         strong_candidates: List[Dict[str, Any]] = []
         for c in pool:
             sym = (c.get("symbol") or "").strip().upper()
@@ -1686,6 +1694,9 @@ def scan_intraday_breaking_paper_trades(max_extra_per_day: int = 3) -> None:
             clf = c.get("classification", {})
             sev = clf.get("severity", "NORMAL")
             direction = clf.get("direction", "NEUTRAL")
+            is_bearish = "BEARISH" in direction
+            if m == "stock" and is_bearish:
+                continue
             score = abs(int(c.get("sentiment_analysis", {}).get("score", 0) or 0))
             is_very_strong = (
                 sev in ("CRITICAL_SHOCK", "CRITICAL_RALLY")
@@ -1697,6 +1708,12 @@ def scan_intraday_breaking_paper_trades(max_extra_per_day: int = 3) -> None:
             news_dt = parse_news_datetime(c.get("announced_at", ""))
             if news_dt < today_open_dt and c.get("is_digested"):
                 continue
+            src_upper = (c.get("source") or "").upper()
+            is_official = ("NSE" in src_upper or "BSE" in src_upper)
+            if nifty_regime == "BULLISH" and is_bearish and not (is_official and sev == "CRITICAL_SHOCK"):
+                continue
+            if nifty_regime == "BEARISH" and (not is_bearish) and not (is_official and sev == "CRITICAL_RALLY"):
+                continue
             strong_candidates.append(c)
 
         if not strong_candidates:
@@ -1706,12 +1723,37 @@ def scan_intraday_breaking_paper_trades(max_extra_per_day: int = 3) -> None:
             key=lambda x: abs(int(x.get("sentiment_analysis", {}).get("score", 0) or 0)),
             reverse=True,
         )
-        chosen = strong_candidates[:remaining_slots]
-        syms = [(x.get("symbol") or "").strip().upper() for x in chosen]
+        # Validate top candidates against chart technicals + chasing guard before entering
+        chosen: List[Dict[str, Any]] = []
         price_map: Dict[str, Dict[str, float]] = {}
-        with ThreadPoolExecutor(max_workers=2) as ex:
-            for sym, info in zip(syms, list(ex.map(get_open_and_live_price, syms))):
-                price_map[sym] = info
+        for cand in strong_candidates[:6]:
+            if len(chosen) >= remaining_slots:
+                break
+            sym = (cand.get("symbol") or "").strip().upper()
+            tech = get_stock_technicals(sym)
+            meta_sc = _score_stock_with_chart(cand, tech, yesterday_start, nifty_regime=nifty_regime)
+            tags = meta_sc.get("criteria_tags") or []
+            if meta_sc.get("conviction_score", 0) < 68:
+                continue
+            if "Below 50/200 EMA ⚠️" in tags or "Above 50/200 EMA ⚠️" in tags:
+                continue
+            if not any(t.startswith("Supertrend ") or t.startswith("EMA 20/50/200") for t in tags):
+                continue
+            pinfo = get_open_and_live_price(sym)
+            prev_c = float(pinfo.get("prev_close") or 0.0)
+            curr_p = float(pinfo.get("current_price") or 0.0)
+            is_bear = "BEARISH" in (cand.get("classification") or {}).get("direction", "")
+            if prev_c > 0 and curr_p > 0:
+                day_move = ((curr_p - prev_c) / prev_c) * 100.0
+                if (not is_bear and day_move > 4.0) or (is_bear and day_move < -4.0):
+                    continue
+            enriched_cand = dict(cand)
+            enriched_cand.update(meta_sc)
+            chosen.append(enriched_cand)
+            price_map[sym] = pinfo
+
+        if not chosen:
+            continue
 
         added_any = False
         for item in chosen:

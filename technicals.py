@@ -1,6 +1,7 @@
 import urllib.request
 import json
 import urllib3
+from datetime import datetime, timezone, timedelta
 from typing import Dict, Any, Optional
 
 urllib3.disable_warnings()
@@ -168,7 +169,17 @@ def get_stock_technicals(symbol: str) -> Optional[Dict[str, Any]]:
             return None
 
         current_price = round(meta.get("regularMarketPrice", closes[-1]), 2)
-        prev_close = round(float(meta.get("chartPreviousClose") or (closes[-2] if len(closes) >= 2 else current_price)), 2)
+        ts_list = result.get("timestamp") or []
+        ist = timezone(timedelta(hours=5, minutes=30))
+        today_ist = datetime.now(ist).date()
+        last_bar_is_today = bool(ts_list and datetime.fromtimestamp(ts_list[-1], ist).date() == today_ist)
+        if last_bar_is_today and len(closes) >= 2:
+            raw_prev = closes[-2]
+        elif not last_bar_is_today and closes:
+            raw_prev = closes[-1]
+        else:
+            raw_prev = meta.get("regularMarketPreviousClose") or meta.get("previousClose") or (closes[-2] if len(closes) >= 2 else current_price)
+        prev_close = round(float(raw_prev), 2)
         day_chg_pct = round(((current_price - prev_close) / prev_close) * 100.0, 2) if prev_close > 0 else 0.0
         high52 = round(meta.get("fiftyTwoWeekHigh", max(highs)), 2)
         low52 = round(meta.get("fiftyTwoWeekLow", min(lows)), 2)
