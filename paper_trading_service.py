@@ -631,12 +631,30 @@ def select_top5_news_stocks(mode: str = "fno", force_refresh: bool = True) -> Li
             continue
         if "Overextended ⚠️" in tags and score < 82:
             continue
+        # Skip multi-stock roundup headlines that falsely match a single ticker
+        hl_lower = (x.get("headline") or "").lower()
+        if any(rw in hl_lower for rw in [
+            "stocks to watch", "top stocks", "stocks in news", "stocks in focus",
+            "stocks to buy", "buzzing stocks", "gainers and losers", "share market live",
+            "market wrap", "closing bell", "opening bell", "brokerage calls", "buy or sell",
+        ]):
+            continue
+        direction = (x.get("classification") or {}).get("direction", "MODERATE_BULLISH")
+        is_bearish = "BEARISH" in direction
+        # Cash equity (stock mode) is LONG-only
+        if mode == "stock" and is_bearish:
+            continue
+        # Never fight NIFTY regime using RSS blog news; only allow counter-NIFTY from official NSE/BSE filings
         vs_nifty = any(t.startswith("Vs NIFTY") for t in tags)
         sent_abs = abs(int((x.get("sentiment_analysis") or {}).get("score", 0) or 0))
         sev = (x.get("classification") or {}).get("severity", "NORMAL")
-        if vs_nifty and sent_abs < 8 and sev not in ("CRITICAL_SHOCK", "CRITICAL_RALLY"):
+        src_upper = (x.get("source") or "").upper()
+        is_official_filing = ("NSE" in src_upper or "BSE" in src_upper)
+        if vs_nifty and not (is_official_filing and sev in ("CRITICAL_SHOCK", "CRITICAL_RALLY") and sent_abs >= 8):
             continue
         if float(x.get("vol_ratio") or 1.0) < 0.9 and float(x.get("delivery_pct") or 50.0) < 50.0:
+            continue
+        if mode == "options" and float(x.get("vol_ratio") or 1.0) < 1.5 and sev not in ("CRITICAL_SHOCK", "CRITICAL_RALLY"):
             continue
         high_quality.append(x)
 
@@ -655,12 +673,13 @@ def select_top5_news_stocks(mode: str = "fno", force_refresh: bool = True) -> Li
     # Scenario B (All Modes: Stock, F&O Futures, Options Buyer):
     # Always include top 1D Swing ST Breakouts (ST + ADX>25 + 200 EMA + Vol>=1.5x, Score>=75)
     # alongside News+Trend picks up to 5 total; fall back to 1H only if total < 3.
+    # For 'stock' mode: LONG-only and prefer Smallcap 100 / broader cash stocks so it doesn't clone F&O.
     try:
         from supertrend_scanner import scan_swing_supertrend_218
-        uni = "fno" if mode in ("fno", "options") else "all"
+        uni = "fno" if mode in ("fno", "options") else "smallcap100"
 
-        def _append_swing_picks(interval_str: str, target_cap: int) -> None:
-            swing_res = scan_swing_supertrend_218(interval=interval_str, force_refresh=False, universe=uni)
+        def _append_swing_picks(interval_str: str, target_cap: int, target_uni: str) -> None:
+            swing_res = scan_swing_supertrend_218(interval=interval_str, force_refresh=False, universe=target_uni)
             for sw in swing_res.get("items", []):
                 if len(selected) >= target_cap:
                     break
@@ -670,13 +689,23 @@ def select_top5_news_stocks(mode: str = "fno", force_refresh: bool = True) -> Li
                 if mode in ("fno", "options") and sym not in NSE_FNO_SYMBOLS:
                     continue
                 sw_score = int(sw.get("swing_score") or 0)
-                if not (sw.get("is_a_plus") or (sw.get("all_ticks") and sw_score >= 75)):
+                if not (sw.get("is_a_plus") or (sw.get("all_ticks") and sw_score >= 65)):
                     continue
                 sig = sw.get("signal", "BUY")
+                if mode == "stock" and sig != "BUY":
+                    continue
                 if nifty_regime == "BULLISH" and sig == "SELL":
                     continue
                 if nifty_regime == "BEARISH" and sig == "BUY":
                     continue
+                # Chasing guard: skip if stock has already moved >4% from prev_close today
+                pinfo = get_open_and_live_price(sym)
+                prev_c = float(pinfo.get("prev_close") or 0.0)
+                curr_p = float(pinfo.get("current_price") or sw.get("current_price") or 0.0)
+                if prev_c > 0 and curr_p > 0:
+                    day_move = ((curr_p - prev_c) / prev_c) * 100.0
+                    if (sig == "BUY" and day_move > 4.0) or (sig == "SELL" and day_move < -4.0):
+                        continue
                 is_buy = (sig == "BUY")
                 seen.add(sym)
                 selected.append({
@@ -722,9 +751,13 @@ def select_top5_news_stocks(mode: str = "fno", force_refresh: bool = True) -> Li
                     "news_ts": now_ist.timestamp(),
                 })
 
-        _append_swing_picks("1d", 5)
+        _append_swing_picks("1d", 5, uni)
+        if mode == "stock" and len(selected) < 3:
+            _append_swing_picks("1d", 3, "all")
         if len(selected) < 3:
-            _append_swing_picks("1h", 3)
+            _append_swing_picks("1h", 3, uni)
+        if mode == "stock" and len(selected) < 3:
+            _append_swing_picks("1h", 3, "all")
     except Exception as e:
         print(f"[Paper Trading] Swing ST scenario error: {e}")
 

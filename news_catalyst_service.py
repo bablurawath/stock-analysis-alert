@@ -869,6 +869,16 @@ def fetch_financial_news_rss() -> List[Dict[str, Any]]:
                 if not title or title in seen_titles:
                     continue
 
+                # Skip generic multi-stock roundup / market wrap articles that cause false ticker matches
+                title_lower = title.lower()
+                if any(rw in title_lower for rw in [
+                    "stocks to watch", "top stocks", "stocks in news", "stocks in focus",
+                    "stocks to buy", "buzzing stocks", "gainers and losers", "share market live",
+                    "market wrap", "closing bell", "opening bell", "mid-cap stocks", "small-cap stocks",
+                    "penny stocks", "multibagger", "brokerage calls", "buy or sell",
+                ]):
+                    continue
+
                 # Match with F&O and company aliases
                 title_upper = title.upper()
                 matched_sym = None
