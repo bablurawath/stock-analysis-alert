@@ -1457,14 +1457,29 @@ def get_paper_portfolio(mode: str = "fno", auto_create: bool = True) -> Dict[str
                 latest_store[mode]["closed_trades"] = closed_trades
                 _save_paper_store(latest_store)
 
-    enriched_closed = [_enrich_live_pnl(t, {}) for t in closed_trades]
+    # Deduplicate closed_trades by id and compute Realized/Total P&L strictly for today's session_date
+    seen_closed_ids = set()
+    deduped_closed = []
+    for t in closed_trades:
+        tid = t.get("id")
+        if tid and tid in seen_closed_ids:
+            continue
+        if tid:
+            seen_closed_ids.add(tid)
+        deduped_closed.append(t)
+
+    enriched_closed = [_enrich_live_pnl(t, {}) for t in deduped_closed]
+    today_closed = [t for t in enriched_closed if t.get("trade_date") == session_date]
 
     unrealized_pnl = round(sum(t["pnl"] for t in enriched_trades if t.get("status") == "OPEN"), 2)
-    realized_pnl = round(sum(t["pnl"] for t in enriched_closed), 2)
+    realized_pnl = round(sum(t["pnl"] for t in today_closed), 2)
     total_pnl = round(unrealized_pnl + realized_pnl, 2)
     total_margin = round(sum(t.get("est_margin", 0.0) for t in enriched_trades if t.get("status") in ("OPEN", "PENDING_OPEN")), 2)
     total_notional = round(sum(t.get("notional_value", 0.0) for t in enriched_trades if t.get("status") in ("OPEN", "PENDING_OPEN")), 2)
-    margin_roi_pct = round((unrealized_pnl / total_margin) * 100, 2) if total_margin > 0 else 0.0
+    # Include closed margin from today if all today's trades are closed so ROI% stays meaningful
+    today_closed_margin = round(sum(t.get("est_margin", 0.0) for t in today_closed), 2)
+    roi_denom = total_margin if total_margin > 0 else today_closed_margin
+    margin_roi_pct = round((total_pnl / roi_denom) * 100, 2) if roi_denom > 0 else 0.0
 
     wins = sum(1 for t in enriched_trades if t.get("status") != "PENDING_OPEN" and t["pnl"] > 0)
     losses = sum(1 for t in enriched_trades if t.get("status") != "PENDING_OPEN" and t["pnl"] < 0)
@@ -1491,7 +1506,7 @@ def get_paper_portfolio(mode: str = "fno", auto_create: bool = True) -> Dict[str
             "losses": losses,
         },
         "trades": enriched_trades,
-        "closed_trades": enriched_closed[-20:][::-1],
+        "closed_trades": today_closed[::-1],
     }
 
 
