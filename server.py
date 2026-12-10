@@ -57,7 +57,8 @@ from paper_trading_service import (
     reset_paper_portfolio,
     prepare_premarket_paper_trades_for_today,
     ensure_opening_paper_trades_for_today,
-    scan_intraday_breaking_paper_trades
+    scan_intraday_breaking_paper_trades,
+    monitor_active_paper_trades,
 )
 from supertrend_scanner import (
     scan_nifty50_supertrend_breakouts,
@@ -154,6 +155,7 @@ def background_worker():
                     ensure_opening_paper_trades_for_today()
                 if 9 <= now_ist.hour <= 15:
                     scan_intraday_breaking_paper_trades(max_extra_per_day=3)
+                    monitor_active_paper_trades()
                 if (now_ist.hour == 9 and now_ist.minute >= 30) or now_ist.hour >= 10:
                     broadcast_upcoming_3day_iv_radar(force=False)
                 if now_ist.hour == 14 and now_ist.minute >= 30:
