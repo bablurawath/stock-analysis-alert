@@ -320,6 +320,7 @@ def _scan_all_equity_news_candidates() -> List[Dict[str, Any]]:
             continue
         desc = (item.get("desc") or "") + " " + (item.get("attchmntText") or "")
         desc_lower = desc.lower()
+        hl_only = (item.get("desc") or "").strip().lower()
         if not desc.strip() or any(nw in desc_lower for nw in [
             "loss of share", "duplicate share", "trading window", "newspaper",
             "compliance certificate", "investor meet", "analysts/institutional",
@@ -331,9 +332,12 @@ def _scan_all_equity_news_candidates() -> List[Dict[str, Any]]:
         clf = classify_catalyst(desc)
         if not clf.get("is_catalyst"):
             continue
-        seen.add(sym)
         direction = clf.get("direction", "MODERATE_BULLISH")
         score = 8 if direction == "EXPLOSIVE_BULLISH" else (-9 if direction == "SEVERE_BEARISH" else (-5 if "BEARISH" in direction else 5))
+        # Skip vague "General Updates" unless the attachment text triggers a CRITICAL/EXPLOSIVE score
+        if hl_only in ("general updates", "updates") and abs(score) < 8:
+            continue
+        seen.add(sym)
         candidates.append({
             "symbol": sym,
             "company_name": item.get("sm_name") or sym,
@@ -684,9 +688,12 @@ def select_top5_news_stocks(mode: str = "fno", force_refresh: bool = True) -> Li
             continue
         direction = (x.get("classification") or {}).get("direction", "MODERATE_BULLISH")
         is_bearish = "BEARISH" in direction
-        # Cash equity (stock mode) is LONG-only and avoids cloning F&O picks when cash candidates exist
-        if mode == "stock" and is_bearish:
-            continue
+        # Cash equity (stock mode): LONG-only, avoid < ₹25 penny-stock traps & vague "General Updates"
+        if mode == "stock":
+            if is_bearish or float(x.get("current_price") or 0.0) < 25.0:
+                continue
+            if (x.get("headline") or "").strip().lower() in ("general updates", "updates") and sent_abs < 8:
+                continue
         # Never fight NIFTY regime using RSS blog news; only allow counter-NIFTY from official NSE/BSE filings
         vs_nifty = any(t.startswith("Vs NIFTY") for t in tags)
         sent_abs = abs(int((x.get("sentiment_analysis") or {}).get("score", 0) or 0))
@@ -1743,7 +1750,7 @@ def scan_intraday_breaking_paper_trades(max_extra_per_day: int = 3) -> None:
     """
     global _LAST_INTRADAY_SCAN_TS
     now_ts = time.time()
-    if now_ts - _LAST_INTRADAY_SCAN_TS < 300:
+    if now_ts - _LAST_INTRADAY_SCAN_TS < 180:
         return
 
     now_ist = get_ist_now()
@@ -1839,7 +1846,9 @@ def scan_intraday_breaking_paper_trades(max_extra_per_day: int = 3) -> None:
             tech = get_stock_technicals(sym)
             meta_sc = _score_stock_with_chart(cand, tech, yesterday_start, nifty_regime=nifty_regime)
             tags = meta_sc.get("criteria_tags") or []
-            if meta_sc.get("conviction_score", 0) < 68:
+            if meta_sc.get("conviction_score", 0) < 72:
+                continue
+            if m == "stock" and float(pinfo.get("current_price") or meta_sc.get("current_price") or 0.0) < 25.0:
                 continue
             if "Below 50/200 EMA ⚠️" in tags or "Above 50/200 EMA ⚠️" in tags:
                 continue
@@ -1858,16 +1867,18 @@ def scan_intraday_breaking_paper_trades(max_extra_per_day: int = 3) -> None:
             chosen.append(enriched_cand)
             price_map[sym] = pinfo
 
-        if not chosen and m in ("fno", "options"):
-            # Fallback: Intraday F&O Price+Volume Shockwave via cached 1H F&O Scanner
-            # Catches pure institutional flow moves (like PIIND -15% on 4.88x vol) even without news/filings.
+        if not chosen and m in ("fno", "options", "stock"):
+            # Fallback: Intraday Price+Volume Shockwave via cached 1H Scanner
+            # F&O/Options -> NSE F&O shockwaves (both LONG/SHORT); Stock -> Cash Mid/Smallcap bullish shockwaves
             try:
                 from supertrend_scanner import scan_swing_supertrend_218
-                sw_1h = scan_swing_supertrend_218(interval="1h", force_refresh=False, universe="fno")
+                target_uni = "cash" if m == "stock" else "fno"
+                sw_1h = scan_swing_supertrend_218(interval="1h", force_refresh=False, universe=target_uni)
                 shock_cands = [
                     x for x in sw_1h.get("items", [])
-                    if x.get("symbol") in NSE_FNO_SYMBOLS
-                    and x.get("symbol") not in existing_syms
+                    if x.get("symbol") not in existing_syms
+                    and (m == "stock" or x.get("symbol") in NSE_FNO_SYMBOLS)
+                    and (m != "stock" or (x.get("symbol") not in NSE_FNO_SYMBOLS and x.get("signal") == "BUY"))
                     and (x.get("all_ticks") or x.get("is_a_plus"))
                     and float(x.get("adx") or 0.0) >= 24.0
                 ]
@@ -1881,11 +1892,11 @@ def scan_intraday_breaking_paper_trades(max_extra_per_day: int = 3) -> None:
                     prev_c = float(pinfo.get("prev_close") or 0.0)
                     open_p = float(pinfo.get("open_price") or 0.0)
                     curr_p = float(pinfo.get("current_price") or sw.get("cmp") or 0.0)
-                    if prev_c <= 0 or curr_p <= 0:
+                    if prev_c <= 0 or curr_p <= 0 or (m == "stock" and curr_p < 25.0):
                         continue
                     day_chg = ((curr_p - prev_c) / prev_c) * 100.0
                     # Must be a genuine 3.5%–9.0% intraday shockwave aligned with 1H Supertrend & live candle
-                    # (catch the wave early; skip >9% moves that are already overextended)
+                    # (catch the wave early; skip >9% moves that are already overextended or circuit-locked)
                     if (is_bear and (day_chg > -3.5 or day_chg < -9.0)) or ((not is_bear) and (day_chg < 3.5 or day_chg > 9.0)):
                         continue
                     if open_p > 0 and ((is_bear and curr_p > open_p) or ((not is_bear) and curr_p < open_p)):
@@ -1894,14 +1905,15 @@ def scan_intraday_breaking_paper_trades(max_extra_per_day: int = 3) -> None:
                     vol_r = float(tech.get("vol_ratio") or sw.get("vol_ratio") or 0.0)
                     if vol_r < 2.0:
                         continue
+                    seg_label = "Cash Mid/Smallcap" if m == "stock" else "F&O"
                     chosen.append({
                         "symbol": sym,
                         "company_name": sym,
-                        "headline": f"Intraday F&O Shockwave ({round(day_chg, 2)}% | Vol {vol_r}x | ADX {sw.get('adx')})",
-                        "source": "F&O Intraday Shockwave Scanner",
+                        "headline": f"Intraday {seg_label} Shockwave ({round(day_chg, 2)}% | Vol {vol_r}x | ADX {sw.get('adx')})",
+                        "source": f"{seg_label} Intraday Shockwave Scanner",
                         "announced_at": now_ist.strftime("%d-%m-%Y %I:%M %p IST"),
                         "pdf_url": "",
-                        "is_fno": True,
+                        "is_fno": sym in NSE_FNO_SYMBOLS,
                         "is_digested": False,
                         "classification": {
                             "direction": "SEVERE_BEARISH" if is_bear else "EXPLOSIVE_BULLISH",

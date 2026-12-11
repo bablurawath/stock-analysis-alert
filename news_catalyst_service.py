@@ -1203,10 +1203,16 @@ def broadcast_realtime_high_impact_news(force: bool = False) -> Dict[str, Any]:
     fresh_items = []
     seen_batch_keys = set()
     for c in catalysts:
-        if not c.get("is_fno") or c.get("is_case_study") or c.get("is_digested"):
+        if c.get("is_case_study") or c.get("is_digested"):
             continue
         if not _is_high_severity_catalyst(c):
             continue
+        # Smart liquidity & quality floor for non-F&O / Micro-cap alerts (skip < ₹25 penny traps & vague filings)
+        if not c.get("is_fno"):
+            if float(c.get("current_price") or 0.0) < 25.0:
+                continue
+            if (c.get("headline") or "").strip().lower() in ("general updates", "updates"):
+                continue
         if parse_news_datetime(c.get("announced_at", "")) < cutoff_dt:
             continue
         cid = c.get("id")
@@ -1243,9 +1249,10 @@ def broadcast_realtime_high_impact_news(force: bool = False) -> Dict[str, Any]:
 
         is_bearish = "BEARISH" in clf.get("direction", "")
         dir_icon = "💥" if is_bearish else "🚀"
+        seg_tag = "F&O" if item.get("is_fno") else "CASH / MICRO-CAP"
 
         lines = [
-            f"{dir_icon} *BREAKING NEWS CATALYST: {sym}* ({comp[:28]})",
+            f"{dir_icon} *BREAKING NEWS CATALYST [{seg_tag}]: {sym}* ({comp[:28]})",
             f"🏷️ _{phase_badge}_ | 📰 _{source}_",
             f"📋 *Headline*: {item.get('headline', '')}",
             f"🧠 *Sentiment*: *{sentiment.get('rating', 'Active')}* | Trigger: _{clf.get('trigger_keyword', 'NEWS')}_",
