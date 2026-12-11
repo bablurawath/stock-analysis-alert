@@ -697,7 +697,7 @@ def select_top5_news_stocks(mode: str = "fno", force_refresh: bool = True) -> Li
             continue
         if float(x.get("vol_ratio") or 1.0) < 0.9 and float(x.get("delivery_pct") or 50.0) < 50.0:
             continue
-        if mode == "options" and float(x.get("vol_ratio") or 1.0) < 1.8 and sev not in ("CRITICAL_SHOCK", "CRITICAL_RALLY"):
+        if mode == "options" and float(x.get("vol_ratio") or 1.0) < 1.25 and sev not in ("CRITICAL_SHOCK", "CRITICAL_RALLY"):
             continue
         high_quality.append(x)
 
@@ -742,7 +742,7 @@ def select_top5_news_stocks(mode: str = "fno", force_refresh: bool = True) -> Li
                 sig = sw.get("signal", "BUY")
                 if mode == "stock" and sig != "BUY":
                     continue
-                if mode == "options" and float(sw.get("vol_ratio") or 0.0) < 1.8:
+                if mode == "options" and float(sw.get("vol_ratio") or 0.0) < 1.25:
                     continue
                 if nifty_regime == "BULLISH" and sig == "SELL":
                     continue
@@ -814,11 +814,11 @@ def select_top5_news_stocks(mode: str = "fno", force_refresh: bool = True) -> Li
                 })
 
         _append_swing_picks("1d", 5, uni)
-        if mode == "stock" and len(selected) < 3:
+        if mode == "stock" and len(selected) == 0:
             _append_swing_picks("1d", 3, "all")
         if len(selected) < 3:
             _append_swing_picks("1h", 3, uni)
-        if mode == "stock" and len(selected) < 3:
+        if mode == "stock" and len(selected) == 0:
             _append_swing_picks("1h", 3, "all")
     except Exception as e:
         print(f"[Paper Trading] Swing ST scenario error: {e}")
@@ -1407,13 +1407,14 @@ def get_paper_portfolio(mode: str = "fno", auto_create: bool = True) -> Dict[str
                     real_open = pinfo.get("open_price") or pinfo.get("current_price") or t.get("spot_entry") or t.get("entry_price") or 0.0
                     real_live = pinfo.get("current_price") or real_open
                     is_bear = (t.get("option_type") == "PE") if mode == "options" else (t.get("side") == "SHORT")
+                    chase_tol = 0.020 if mode == "options" else 0.010
                     if real_open > 0:
                         if is_bear:
                             in_dir = real_live <= real_open * 1.001
-                            not_chased = real_live >= real_open * 0.990
+                            not_chased = real_live >= real_open * (1.0 - chase_tol)
                         else:
                             in_dir = real_live >= real_open * 0.999
-                            not_chased = real_live <= real_open * 1.010
+                            not_chased = real_live <= real_open * (1.0 + chase_tol)
                         confirmed = in_dir and not_chased
                     else:
                         in_dir, not_chased, confirmed = True, True, True
@@ -1856,6 +1857,68 @@ def scan_intraday_breaking_paper_trades(max_extra_per_day: int = 3) -> None:
             enriched_cand.update(meta_sc)
             chosen.append(enriched_cand)
             price_map[sym] = pinfo
+
+        if not chosen and m in ("fno", "options"):
+            # Fallback: Intraday F&O Price+Volume Shockwave via cached 1H F&O Scanner
+            # Catches pure institutional flow moves (like PIIND -15% on 4.88x vol) even without news/filings.
+            try:
+                from supertrend_scanner import scan_swing_supertrend_218
+                sw_1h = scan_swing_supertrend_218(interval="1h", force_refresh=False, universe="fno")
+                shock_cands = [
+                    x for x in sw_1h.get("items", [])
+                    if x.get("symbol") in NSE_FNO_SYMBOLS
+                    and x.get("symbol") not in existing_syms
+                    and (x.get("all_ticks") or x.get("is_a_plus"))
+                    and float(x.get("adx") or 0.0) >= 24.0
+                ]
+                for sw in shock_cands[:12]:
+                    if len(chosen) >= remaining_slots:
+                        break
+                    sym = (sw.get("symbol") or "").strip().upper()
+                    sig = sw.get("signal", "BUY")
+                    is_bear = (sig == "SELL")
+                    pinfo = get_open_and_live_price(sym)
+                    prev_c = float(pinfo.get("prev_close") or 0.0)
+                    open_p = float(pinfo.get("open_price") or 0.0)
+                    curr_p = float(pinfo.get("current_price") or sw.get("cmp") or 0.0)
+                    if prev_c <= 0 or curr_p <= 0:
+                        continue
+                    day_chg = ((curr_p - prev_c) / prev_c) * 100.0
+                    # Must be a genuine 3.5%–9.0% intraday shockwave aligned with 1H Supertrend & live candle
+                    # (catch the wave early; skip >9% moves that are already overextended)
+                    if (is_bear and (day_chg > -3.5 or day_chg < -9.0)) or ((not is_bear) and (day_chg < 3.5 or day_chg > 9.0)):
+                        continue
+                    if open_p > 0 and ((is_bear and curr_p > open_p) or ((not is_bear) and curr_p < open_p)):
+                        continue
+                    tech = get_stock_technicals(sym) or {}
+                    vol_r = float(tech.get("vol_ratio") or sw.get("vol_ratio") or 0.0)
+                    if vol_r < 2.0:
+                        continue
+                    chosen.append({
+                        "symbol": sym,
+                        "company_name": sym,
+                        "headline": f"Intraday F&O Shockwave ({round(day_chg, 2)}% | Vol {vol_r}x | ADX {sw.get('adx')})",
+                        "source": "F&O Intraday Shockwave Scanner",
+                        "announced_at": now_ist.strftime("%d-%m-%Y %I:%M %p IST"),
+                        "pdf_url": "",
+                        "is_fno": True,
+                        "is_digested": False,
+                        "classification": {
+                            "direction": "SEVERE_BEARISH" if is_bear else "EXPLOSIVE_BULLISH",
+                            "severity": "CRITICAL_SHOCK" if is_bear else "CRITICAL_RALLY",
+                            "is_catalyst": True,
+                        },
+                        "sentiment_analysis": {
+                            "score": -9 if is_bear else 9,
+                            "rating": f"{'BEARISH' if is_bear else 'BULLISH'} (Shockwave {round(abs(day_chg), 1)}%)",
+                        },
+                        "conviction_score": min(95, max(76, int(sw.get("swing_score") or 76) + 20)),
+                        "criteria_tags": [f"Shockwave {round(day_chg, 1)}%", f"Vol {vol_r}x", f"ADX {sw.get('adx')}"],
+                        "current_price": curr_p,
+                    })
+                    price_map[sym] = pinfo
+            except Exception as e:
+                print(f"[Paper Trading] Intraday shockwave fallback error: {e}")
 
         if not chosen:
             continue

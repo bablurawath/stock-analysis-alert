@@ -568,7 +568,7 @@ def scan_swing_supertrend_218(interval: str = "1h", force_refresh: bool = False,
     if uni not in ("fno", "smallcap100", "midcap100", "cash", "all"):
         uni = "fno"
     cache_key = f"{iv}_{uni}"
-    ttl = 3600 if iv == "1d" else 900
+    ttl = 3600 if iv == "1d" else 300
     now_ts = time.time()
     if not force_refresh and cache_key in _SWING_CACHE:
         c_ts, c_data = _SWING_CACHE[cache_key]

@@ -884,8 +884,9 @@ def fetch_financial_news_rss() -> List[Dict[str, Any]]:
                 ):
                     continue
 
-                # Match with F&O and company aliases (longest alias first) and reject multi-stock headlines
-                title_upper = title.upper()
+                # Strip trailing " - Publisher" (e.g., "- Kotak Neo", "- Business Today") before ticker matching
+                headline_body = title.rsplit(" - ", 1)[0] if " - " in title else title
+                title_upper = headline_body.upper()
                 matched_syms = set()
 
                 for alias, sym in sorted(COMPANY_ALIASES.items(), key=lambda kv: len(kv[0]), reverse=True):
