@@ -1,0 +1,360 @@
+import gzip
+import json
+import os
+import threading
+import time
+import urllib.parse
+from datetime import datetime, timedelta, timezone
+from typing import Any, Dict, List, Optional
+
+import requests
+
+from database import load_kv_state, save_kv_state
+
+IST = timezone(timedelta(hours=5, minutes=30))
+UPSTOX_AUTH_URL = "https://api.upstox.com/v2/login/authorization/dialog"
+UPSTOX_TOKEN_URL = "https://api.upstox.com/v2/login/authorization/token"
+UPSTOX_QUOTES_URL = "https://api.upstox.com/v2/market-quote/quotes"
+UPSTOX_OC_URL = "https://api.upstox.com/v2/option/chain"
+UPSTOX_OPTION_CONTRACTS_URL = "https://api.upstox.com/v2/option/contract"
+UPSTOX_NSE_INSTRUMENTS_URL = "https://assets.upstox.com/market-quote/instruments/exchange/NSE.json.gz"
+
+_LOCK = threading.RLock()
+_TOKEN_CACHE: Dict[str, Any] = {}
+_INSTRUMENTS_CACHE: Dict[str, Any] = {
+    "ts": 0.0,
+    "eq_map": {},          # trading_symbol -> instrument_key (NSE_EQ)
+    "eq_by_key": {},       # instrument_key -> trading_symbol
+    "all_eq_symbols": [],  # all NSE EQ trading symbols
+}
+
+
+def _ist_now() -> datetime:
+    return datetime.now(IST)
+
+
+def _upstox_session_date(now_ist: Optional[datetime] = None) -> str:
+    """Upstox tokens expire around 03:30 AM IST daily."""
+    d = now_ist or _ist_now()
+    if d.hour < 3 or (d.hour == 3 and d.minute < 35):
+        d = d - timedelta(days=1)
+    return d.strftime("%Y-%m-%d")
+
+
+def _get_creds() -> Dict[str, str]:
+    default_redirect = "https://stock-analysis-alert.onrender.com/callback"
+    return {
+        "api_key": os.getenv("UPSTOX_API_KEY", "").strip(),
+        "api_secret": os.getenv("UPSTOX_API_SECRET", "").strip(),
+        "redirect_uri": os.getenv("UPSTOX_REDIRECT_URI", default_redirect).strip() or default_redirect,
+    }
+
+
+def is_configured() -> bool:
+    c = _get_creds()
+    return bool(c["api_key"] and c["api_secret"])
+
+
+def get_login_url(state: str = "stock_ai_notifier") -> str:
+    c = _get_creds()
+    if not c["api_key"]:
+        return ""
+    params = urllib.parse.urlencode({
+        "response_type": "code",
+        "client_id": c["api_key"],
+        "redirect_uri": c["redirect_uri"],
+        "state": state,
+    })
+    return f"{UPSTOX_AUTH_URL}?{params}"
+
+
+def exchange_code_for_token(code: str) -> Dict[str, Any]:
+    c = _get_creds()
+    if not c["api_key"] or not c["api_secret"]:
+        return {"ok": False, "error": "UPSTOX_API_KEY or UPSTOX_API_SECRET not configured."}
+
+    resp = requests.post(
+        UPSTOX_TOKEN_URL,
+        headers={
+            "accept": "application/json",
+            "Content-Type": "application/x-www-form-urlencoded",
+        },
+        data={
+            "code": code,
+            "client_id": c["api_key"],
+            "client_secret": c["api_secret"],
+            "redirect_uri": c["redirect_uri"],
+            "grant_type": "authorization_code",
+        },
+        timeout=15,
+    )
+    data = resp.json() if resp.content else {}
+    token = data.get("access_token", "")
+    if not resp.ok or not token:
+        return {"ok": False, "error": data.get("errors") or data.get("message") or resp.text}
+
+    now_ist = _ist_now()
+    record = {
+        "access_token": token,
+        "session_date": _upstox_session_date(now_ist),
+        "user_name": data.get("user_name") or data.get("user_id") or "Upstox User",
+        "updated_at": now_ist.strftime("%d-%m-%Y %I:%M %p IST"),
+    }
+    with _LOCK:
+        _TOKEN_CACHE.clear()
+        _TOKEN_CACHE.update(record)
+    save_kv_state("upstox_auth", record)
+    return {"ok": True, **record}
+
+
+def get_access_token() -> str:
+    env_tok = os.getenv("UPSTOX_ACCESS_TOKEN", "").strip()
+    if env_tok:
+        return env_tok
+
+    today_sess = _upstox_session_date()
+    with _LOCK:
+        if _TOKEN_CACHE.get("access_token") and _TOKEN_CACHE.get("session_date") == today_sess:
+            return _TOKEN_CACHE["access_token"]
+
+    stored = load_kv_state("upstox_auth") or {}
+    if stored.get("access_token") and stored.get("session_date") == today_sess:
+        with _LOCK:
+            _TOKEN_CACHE.clear()
+            _TOKEN_CACHE.update(stored)
+        return stored["access_token"]
+    return ""
+
+
+def get_upstox_status() -> Dict[str, Any]:
+    creds = _get_creds()
+    tok = get_access_token()
+    with _LOCK:
+        meta = dict(_TOKEN_CACHE)
+    if not meta and tok:
+        meta = load_kv_state("upstox_auth") or {}
+    return {
+        "configured": bool(creds["api_key"] and creds["api_secret"]),
+        "connected": bool(tok),
+        "session_date": _upstox_session_date(),
+        "user_name": meta.get("user_name", ""),
+        "updated_at": meta.get("updated_at", ""),
+        "redirect_uri": creds["redirect_uri"],
+        "login_url": get_login_url(),
+    }
+
+
+def _auth_headers() -> Dict[str, str]:
+    tok = get_access_token()
+    if not tok:
+        return {}
+    return {
+        "accept": "application/json",
+        "Authorization": f"Bearer {tok}",
+    }
+
+
+def _load_nse_instruments(force: bool = False) -> Dict[str, str]:
+    """Downloads & caches NSE_EQ symbol -> instrument_key map once per 12h."""
+    now_ts = time.time()
+    with _LOCK:
+        if not force and _INSTRUMENTS_CACHE["eq_map"] and (now_ts - _INSTRUMENTS_CACHE["ts"] < 43200):
+            return _INSTRUMENTS_CACHE["eq_map"]
+
+    try:
+        resp = requests.get(UPSTOX_NSE_INSTRUMENTS_URL, timeout=25)
+        if not resp.ok:
+            return _INSTRUMENTS_CACHE["eq_map"]
+        raw = gzip.decompress(resp.content).decode("utf-8")
+        items = json.loads(raw)
+        eq_map: Dict[str, str] = {"^NSEI": "NSE_INDEX|Nifty 50", "^NSEBANK": "NSE_INDEX|Nifty Bank"}
+        eq_by_key: Dict[str, str] = {"NSE_INDEX|Nifty 50": "^NSEI", "NSE_INDEX|Nifty Bank": "^NSEBANK"}
+        all_eq: List[str] = []
+        for it in items:
+            if it.get("segment") == "NSE_EQ" and it.get("instrument_type") == "EQ":
+                sym = (it.get("trading_symbol") or "").strip().upper()
+                ikey = (it.get("instrument_key") or "").strip()
+                if sym and ikey and sym not in eq_map:
+                    eq_map[sym] = ikey
+                    eq_by_key[ikey] = sym
+                    all_eq.append(sym)
+        with _LOCK:
+            _INSTRUMENTS_CACHE["ts"] = now_ts
+            _INSTRUMENTS_CACHE["eq_map"] = eq_map
+            _INSTRUMENTS_CACHE["eq_by_key"] = eq_by_key
+            _INSTRUMENTS_CACHE["all_eq_symbols"] = sorted(all_eq)
+        return eq_map
+    except Exception as e:
+        print(f"[Upstox] Instrument master load error: {e}")
+        return _INSTRUMENTS_CACHE["eq_map"]
+
+
+def get_instrument_key(symbol: str) -> str:
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return ""
+    eq_map = _load_nse_instruments()
+    return eq_map.get(sym, "")
+
+
+def get_all_nse_eq_symbols() -> List[str]:
+    _load_nse_instruments()
+    with _LOCK:
+        return list(_INSTRUMENTS_CACHE["all_eq_symbols"])
+
+
+def get_batch_quotes(symbols: List[str]) -> Dict[str, Dict[str, float]]:
+    """
+    Fetches live OHLC + LTP + prev_close + volume for up to hundreds of symbols
+    using Upstox's /v2/market-quote/quotes endpoint (400 keys per call).
+    """
+    headers = _auth_headers()
+    if not headers or not symbols:
+        return {}
+
+    eq_map = _load_nse_instruments()
+    key_to_sym: Dict[str, str] = {}
+    keys: List[str] = []
+    for s in symbols:
+        su = (s or "").strip().upper()
+        ik = eq_map.get(su)
+        if ik and ik not in key_to_sym:
+            key_to_sym[ik] = su
+            keys.append(ik)
+
+    out: Dict[str, Dict[str, float]] = {}
+    for idx in range(0, len(keys), 400):
+        chunk = keys[idx : idx + 400]
+        try:
+            resp = requests.get(
+                UPSTOX_QUOTES_URL,
+                headers=headers,
+                params={"instrument_key": ",".join(chunk)},
+                timeout=12,
+            )
+            if resp.status_code == 401:
+                with _LOCK:
+                    _TOKEN_CACHE.clear()
+                return out
+            if not resp.ok:
+                continue
+            payload = resp.json().get("data") or {}
+            for resp_key, q in payload.items():
+                ik = (q.get("instrument_token") or "").strip()
+                sym = key_to_sym.get(ik)
+                if not sym:
+                    # Upstox keys in response can look like 'NSE_EQ:RELIANCE'
+                    tail = resp_key.split(":", 1)[-1].strip().upper()
+                    sym = tail if tail in [s.upper() for s in symbols] else ""
+                if not sym:
+                    continue
+                ohlc = q.get("ohlc") or {}
+                ltp = float(q.get("last_price") or ohlc.get("close") or 0.0)
+                open_p = float(ohlc.get("open") or ltp)
+                prev_c = float(ohlc.get("close") or ltp)
+                high_p = float(ohlc.get("high") or ltp)
+                low_p = float(ohlc.get("low") or ltp)
+                vol = float(q.get("volume") or 0.0)
+                day_chg_pct = round(((ltp - prev_c) / prev_c) * 100.0, 2) if (ltp > 0 and prev_c > 0) else 0.0
+                out[sym] = {
+                    "open_price": round(open_p, 2),
+                    "current_price": round(ltp, 2),
+                    "prev_close": round(prev_c, 2),
+                    "high": round(high_p, 2),
+                    "low": round(low_p, 2),
+                    "volume": vol,
+                    "day_chg_pct": day_chg_pct,
+                }
+        except Exception as e:
+            print(f"[Upstox] Batch quote error: {e}")
+    return out
+
+
+def fetch_upstox_option_chain(symbol: str, expiry_date: Optional[str] = None) -> Dict[str, Any]:
+    """
+    Fetches live Option Chain from Upstox v2 and normalizes it to match
+    fno_service.fetch_live_nse_option_chain() schema.
+    """
+    headers = _auth_headers()
+    if not headers:
+        return {}
+    ikey = get_instrument_key(symbol)
+    if not ikey:
+        return {}
+
+    try:
+        exp_iso = expiry_date
+        if not exp_iso:
+            c_resp = requests.get(
+                UPSTOX_OPTION_CONTRACTS_URL,
+                headers=headers,
+                params={"instrument_key": ikey},
+                timeout=10,
+            )
+            if not c_resp.ok:
+                return {}
+            contracts = c_resp.json().get("data") or []
+            today_iso = _ist_now().strftime("%Y-%m-%d")
+            expiries = sorted({
+                str(c.get("expiry"))
+                for c in contracts
+                if c.get("expiry") and str(c.get("expiry")) >= today_iso
+            })
+            if not expiries:
+                return {}
+            # Pick nearest monthly expiry (usually last expiry of current month or first available)
+            exp_iso = expiries[0]
+
+        oc_resp = requests.get(
+            UPSTOX_OC_URL,
+            headers=headers,
+            params={"instrument_key": ikey, "expiry_date": exp_iso},
+            timeout=10,
+        )
+        if not oc_resp.ok:
+            return {}
+        rows = oc_resp.json().get("data") or []
+        if not rows:
+            return {}
+
+        rows_by_strike: Dict[float, Dict[str, Any]] = {}
+        strikes: List[float] = []
+        underlying = 0.0
+        for row in rows:
+            k = float(row.get("strike_price") or 0.0)
+            if k <= 0:
+                continue
+            if underlying <= 0:
+                underlying = float(row.get("underlying_spot_price") or 0.0)
+            ce_raw = row.get("call_options") or {}
+            pe_raw = row.get("put_options") or {}
+            ce_md = ce_raw.get("market_data") or {}
+            pe_md = pe_raw.get("market_data") or {}
+            ce_g = ce_raw.get("option_greeks") or {}
+            pe_g = pe_raw.get("option_greeks") or {}
+            rows_by_strike[k] = {
+                "CE": {
+                    "lastPrice": float(ce_md.get("ltp") or 0.0),
+                    "impliedVolatility": float(ce_g.get("iv") or 0.0),
+                    "openInterest": int(ce_md.get("oi") or 0),
+                },
+                "PE": {
+                    "lastPrice": float(pe_md.get("ltp") or 0.0),
+                    "impliedVolatility": float(pe_g.get("iv") or 0.0),
+                    "openInterest": int(pe_md.get("oi") or 0),
+                },
+            }
+            strikes.append(k)
+
+        strikes.sort()
+        exp_disp = datetime.strptime(exp_iso, "%Y-%m-%d").strftime("%d-%b-%Y")
+        return {
+            "underlying_value": round(underlying, 2),
+            "expiry": exp_disp,
+            "strikes": strikes,
+            "rows_by_strike": rows_by_strike,
+            "source": "UPSTOX_V2",
+        }
+    except Exception as e:
+        print(f"[Upstox] Option chain error for {symbol}: {e}")
+        return {}

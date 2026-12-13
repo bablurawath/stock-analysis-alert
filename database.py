@@ -494,8 +494,8 @@ def get_recent_announcements(limit: int = 50, search: str = "") -> List[Dict[str
 
         return [dict(row) for row in rows]
 
-def load_paper_trading_state() -> Optional[Dict[str, Any]]:
-    """Loads persisted paper trading state from Postgres (if DATABASE_URL is set) or SQLite."""
+def load_kv_state(mode_key: str) -> Optional[Dict[str, Any]]:
+    """Loads a JSON dict keyed by `mode_key` from Postgres (if DATABASE_URL is set) or SQLite."""
     pg_url = _get_postgres_url()
     if pg_url and psycopg2 is not None:
         try:
@@ -503,7 +503,7 @@ def load_paper_trading_state() -> Optional[Dict[str, Any]]:
                 with pg_conn.cursor() as cur:
                     cur.execute(
                         "SELECT state_json FROM paper_trading_state WHERE mode_key = %s",
-                        ("all_modes",),
+                        (mode_key,),
                     )
                     row = cur.fetchone()
                     if row and row[0]:
@@ -511,25 +511,25 @@ def load_paper_trading_state() -> Optional[Dict[str, Any]]:
                         if isinstance(data, dict):
                             return data
         except Exception as e:
-            print(f"[DB] Postgres load_paper_trading_state error: {e}")
+            print(f"[DB] Postgres load_kv_state({mode_key}) error: {e}")
 
     try:
         with get_connection() as conn:
             row = conn.execute(
                 "SELECT state_json FROM paper_trading_state WHERE mode_key = ?",
-                ("all_modes",),
+                (mode_key,),
             ).fetchone()
             if row and row["state_json"]:
                 data = json.loads(row["state_json"])
                 if isinstance(data, dict):
                     return data
     except Exception as e:
-        print(f"[DB] SQLite load_paper_trading_state error: {e}")
+        print(f"[DB] SQLite load_kv_state({mode_key}) error: {e}")
     return None
 
 
-def save_paper_trading_state(state: Dict[str, Any]) -> bool:
-    """Persists paper trading state to Postgres (if DATABASE_URL is set) and SQLite."""
+def save_kv_state(mode_key: str, state: Dict[str, Any]) -> bool:
+    """Persists a JSON dict keyed by `mode_key` to Postgres (if DATABASE_URL is set) and SQLite."""
     payload = json.dumps(state)
     saved_remote = False
     pg_url = _get_postgres_url()
@@ -545,12 +545,12 @@ def save_paper_trading_state(state: Dict[str, Any]) -> bool:
                         SET state_json = EXCLUDED.state_json,
                             updated_at = CURRENT_TIMESTAMP
                         """,
-                        ("all_modes", payload),
+                        (mode_key, payload),
                     )
                 pg_conn.commit()
                 saved_remote = True
         except Exception as e:
-            print(f"[DB] Postgres save_paper_trading_state error: {e}")
+            print(f"[DB] Postgres save_kv_state({mode_key}) error: {e}")
 
     try:
         with get_connection() as conn:
@@ -559,13 +559,23 @@ def save_paper_trading_state(state: Dict[str, Any]) -> bool:
                 INSERT OR REPLACE INTO paper_trading_state (mode_key, state_json, updated_at)
                 VALUES (?, ?, CURRENT_TIMESTAMP)
                 """,
-                ("all_modes", payload),
+                (mode_key, payload),
             )
             conn.commit()
             return True
     except Exception as e:
-        print(f"[DB] SQLite save_paper_trading_state error: {e}")
+        print(f"[DB] SQLite save_kv_state({mode_key}) error: {e}")
         return saved_remote
+
+
+def load_paper_trading_state() -> Optional[Dict[str, Any]]:
+    """Loads persisted paper trading state from Postgres (if DATABASE_URL is set) or SQLite."""
+    return load_kv_state("all_modes")
+
+
+def save_paper_trading_state(state: Dict[str, Any]) -> bool:
+    """Persists paper trading state to Postgres (if DATABASE_URL is set) and SQLite."""
+    return save_kv_state("all_modes", state)
 
 
 def upsert_paper_trades_history(mode: str, trades: List[Dict[str, Any]]) -> None:

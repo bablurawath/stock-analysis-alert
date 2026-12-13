@@ -7,7 +7,7 @@ from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from typing import Optional
 from fastapi import FastAPI, Header, HTTPException
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 if sys.platform == "win32":
@@ -24,6 +24,11 @@ from config import (
 )
 from main import load_seen_ids, process_cycle
 from database import get_recent_announcements, save_announcement
+from upstox_client import (
+    exchange_code_for_token,
+    get_login_url,
+    get_upstox_status,
+)
 from technicals import get_stock_technicals
 from exchange_client import fetch_latest_announcements
 from fno_service import (
@@ -392,6 +397,46 @@ def api_paper_trading_reset(mode: str = "fno"):
 def api_paper_trading_history(mode: Optional[str] = None, limit: int = 200):
     data = get_paper_history_report(mode=mode, limit=limit)
     return JSONResponse(content=data)
+
+
+@app.get("/api/upstox/status")
+def api_upstox_status():
+    return JSONResponse(content=get_upstox_status())
+
+
+@app.get("/api/upstox/login")
+def api_upstox_login():
+    url = get_login_url()
+    if not url:
+        return JSONResponse(
+            status_code=400,
+            content={"ok": False, "error": "Set UPSTOX_API_KEY and UPSTOX_API_SECRET in Render Environment Variables first."},
+        )
+    return RedirectResponse(url=url)
+
+
+@app.get("/callback")
+@app.get("/api/upstox/callback")
+def api_upstox_callback(code: Optional[str] = None, error: Optional[str] = None):
+    if error or not code:
+        return HTMLResponse(
+            content=f"<h2>Upstox Login Failed</h2><p>{error or 'Missing authorization code.'}</p><p><a href='/'>Back to Dashboard</a></p>",
+            status_code=400,
+        )
+    res = exchange_code_for_token(code)
+    if not res.get("ok"):
+        return HTMLResponse(
+            content=f"<h2>Upstox Token Exchange Error</h2><pre>{res.get('error')}</pre><p><a href='/api/upstox/login'>Retry Login</a></p>",
+            status_code=400,
+        )
+    return HTMLResponse(
+        content=(
+            f"<h2>Upstox Connected for {res.get('session_date')}!</h2>"
+            f"<p>User: <b>{res.get('user_name')}</b> | Updated: {res.get('updated_at')}</p>"
+            "<p>Real-time batch quotes, option chain, and 1-min shockwave scanning are now active.</p>"
+            "<p><a href='/'>Go to Dashboard</a></p>"
+        )
+    )
 
 @app.api_route("/googlecfdf6c55ac54d220.html", methods=["GET", "HEAD"])
 def google_site_verification_file():

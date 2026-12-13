@@ -212,7 +212,15 @@ def _get_cached_option_chain(symbol: str, expiry: Optional[str] = None) -> Dict[
         cached = _OC_CACHE.get(key)
         if cached and (now_ts - cached[0]) < ttl:
             return cached[1]
-    oc_info = fetch_live_nse_option_chain(clean_sym, expiry=expiry)
+    oc_info = {}
+    try:
+        from upstox_client import fetch_upstox_option_chain, get_access_token
+        if get_access_token():
+            oc_info = fetch_upstox_option_chain(clean_sym, expiry=expiry)
+    except Exception:
+        pass
+    if not oc_info:
+        oc_info = fetch_live_nse_option_chain(clean_sym, expiry=expiry)
     if oc_info:
         with _CACHE_LOCK:
             _OC_CACHE[key] = (time.time(), oc_info)
@@ -234,6 +242,24 @@ def get_open_and_live_price(symbol: str) -> Dict[str, float]:
         cached = _PRICE_CACHE.get(clean_sym)
         if cached and (now_ts - cached[0]) < ttl:
             return cached[1]
+
+    # Prefer Upstox v2 live quotes when connected (zero Yahoo/NSE throttling)
+    try:
+        from upstox_client import get_access_token, get_batch_quotes
+        if get_access_token() and get_market_status().get("is_open"):
+            uq = get_batch_quotes([clean_sym]).get(clean_sym)
+            if uq and float(uq.get("current_price") or 0.0) > 0:
+                res_u = {
+                    "open_price": uq["open_price"],
+                    "current_price": uq["current_price"],
+                    "prev_close": uq["prev_close"],
+                    "chart_closes": [],
+                }
+                with _CACHE_LOCK:
+                    _PRICE_CACHE[clean_sym] = (time.time(), res_u)
+                return res_u
+    except Exception:
+        pass
 
     tickers = (clean_sym,) if clean_sym.startswith("^") else (f"{clean_sym}.NS", f"{clean_sym}.BO")
     for ticker in tickers:
@@ -728,10 +754,11 @@ def select_top5_news_stocks(mode: str = "fno", force_refresh: bool = True) -> Li
         from supertrend_scanner import scan_swing_supertrend_218
         uni = "fno" if mode in ("fno", "options") else "cash"
 
-        def _append_swing_picks(interval_str: str, target_cap: int, target_uni: str) -> None:
+        def _append_swing_picks(interval_str: str, max_swing_slots: int, target_uni: str) -> None:
             swing_res = scan_swing_supertrend_218(interval=interval_str, force_refresh=False, universe=target_uni)
+            added_swing = 0
             for sw in swing_res.get("items", []):
-                if len(selected) >= target_cap:
+                if added_swing >= max_swing_slots or len(selected) >= 5:
                     break
                 sym = (sw.get("symbol") or "").strip().upper()
                 if not sym or sym in seen:
@@ -743,13 +770,17 @@ def select_top5_news_stocks(mode: str = "fno", force_refresh: bool = True) -> Li
                     continue
                 sw_score = int(sw.get("swing_score") or 0)
                 is_fresh_flip = bool(sw.get("is_a_plus"))
-                is_strong_trend = bool(sw.get("all_ticks") and sw_score >= 72)
-                if not (is_fresh_flip or is_strong_trend):
+                vol_r = float(sw.get("vol_ratio") or 0.0)
+                # Strict Win-Rate Gate: only fresh Supertrend flips (is_a_plus) with real volume;
+                # never stuff stale 'all_ticks' continuations (20% historical WR)
+                if not is_fresh_flip:
+                    continue
+                if mode == "options" and vol_r < 2.0:
+                    continue
+                if mode in ("fno", "stock") and vol_r < 1.8:
                     continue
                 sig = sw.get("signal", "BUY")
                 if mode == "stock" and sig != "BUY":
-                    continue
-                if mode == "options" and float(sw.get("vol_ratio") or 0.0) < 1.25:
                     continue
                 if nifty_regime == "BULLISH" and sig == "SELL":
                     continue
@@ -777,6 +808,7 @@ def select_top5_news_stocks(mode: str = "fno", force_refresh: bool = True) -> Li
                         continue
                 is_buy = (sig == "BUY")
                 seen.add(sym)
+                added_swing += 1
                 selected.append({
                     "symbol": sym,
                     "company_name": sym,
@@ -820,13 +852,14 @@ def select_top5_news_stocks(mode: str = "fno", force_refresh: bool = True) -> Li
                     "news_ts": now_ist.timestamp(),
                 })
 
-        _append_swing_picks("1d", 5, uni)
+        # Cap Swing ST to max 2 fresh-flip slots (never force-fill 5 slots with weak Swing ST picks)
+        _append_swing_picks("1d", 2, uni)
         if mode == "stock" and len(selected) == 0:
-            _append_swing_picks("1d", 3, "all")
-        if len(selected) < 3:
-            _append_swing_picks("1h", 3, uni)
+            _append_swing_picks("1d", 1, "all")
+        if len(selected) < 2:
+            _append_swing_picks("1h", 1, uni)
         if mode == "stock" and len(selected) == 0:
-            _append_swing_picks("1h", 3, "all")
+            _append_swing_picks("1h", 1, "all")
     except Exception as e:
         print(f"[Paper Trading] Swing ST scenario error: {e}")
 
@@ -1309,11 +1342,14 @@ def auto_pick_and_buy_top5(mode: str = "fno", force_refresh: bool = True) -> Dic
             return get_paper_portfolio(mode=mode, auto_create=False)
 
         if not picks and not existing_today:
+            store[mode]["trade_date"] = session_date
+            store[mode]["trades"] = []
+            _save_paper_store(store)
             return {
                 "status": "NO_NEWS",
                 "mode": mode,
                 "market_status": market,
-                "message": "No news catalysts found for yesterday or today.",
+                "message": "No high-conviction catalysts found for yesterday or today.",
                 "summary": {},
                 "trades": [],
                 "closed_trades": existing_bucket.get("closed_trades", []),
@@ -1379,7 +1415,12 @@ def get_paper_portfolio(mode: str = "fno", auto_create: bool = True) -> Dict[str
     store = _load_paper_store()
     bucket = store.get(mode) or _empty_bucket()
 
-    if auto_create and (bucket.get("trade_date") != session_date or not bucket.get("trades")):
+    before_1130 = now_ist.hour < 11 or (now_ist.hour == 11 and now_ist.minute < 30)
+    has_today_closed = any(t.get("trade_date") == session_date for t in bucket.get("closed_trades", []))
+    if auto_create and (
+        bucket.get("trade_date") != session_date
+        or (not bucket.get("trades") and before_1130 and not has_today_closed)
+    ):
         return auto_pick_and_buy_top5(mode=mode, force_refresh=False)
 
     trades = bucket.get("trades", [])
@@ -1477,6 +1518,20 @@ def get_paper_portfolio(mode: str = "fno", auto_create: bool = True) -> Dict[str
                 store[mode]["trades"] = trades
                 _save_paper_store(store)
 
+        # Expire unconfirmed morning PENDING_OPEN picks after 11:30 AM IST so they don't trigger late-day traps
+        if now_ist.hour > 11 or (now_ist.hour == 11 and now_ist.minute >= 30):
+            still_pending = [t for t in trades if t.get("status") == "PENDING_OPEN"]
+            if still_pending:
+                with _PAPER_STORE_LOCK:
+                    latest_store = _load_paper_store()
+                    latest_bucket = latest_store.get(mode) or _empty_bucket()
+                    if latest_bucket.get("trade_date") == session_date:
+                        kept = [t for t in latest_bucket.get("trades", []) if t.get("status") != "PENDING_OPEN"]
+                        latest_bucket["trades"] = kept
+                        latest_store[mode] = latest_bucket
+                        _save_paper_store(latest_store)
+                        trades = kept
+
     enriched_trades = [_enrich_live_pnl(t, live_map, live_oc_map=live_oc_map) for t in trades]
 
     # Auto Stop-Loss, Trailing Profit Lock, Target & EOD Square-Off during live market hours
@@ -1513,11 +1568,11 @@ def get_paper_portfolio(mode: str = "fno", auto_create: bool = True) -> Dict[str
                     eff_sl = 8.0
                     exit_tag = "AUTO_TRAIL_STOP"
             elif mode == "fno":
-                if peak_pct >= 2.8:
-                    eff_sl = peak_pct - 1.0
+                if peak_pct >= 1.8:
+                    eff_sl = peak_pct - 0.7
                     exit_tag = "AUTO_TRAIL_STOP"
-                elif peak_pct >= 1.5:
-                    eff_sl = 0.5
+                elif peak_pct >= 1.0:
+                    eff_sl = 0.25
                     exit_tag = "AUTO_TRAIL_STOP"
             else:
                 if peak_pct >= 3.5:
@@ -1527,7 +1582,17 @@ def get_paper_portfolio(mode: str = "fno", auto_create: bool = True) -> Dict[str
                     eff_sl = 0.5
                     exit_tag = "AUTO_TRAIL_STOP"
 
-            if is_eod_squareoff_window or p_pct <= eff_sl or p_pct >= tgt_pct:
+            spot_sl_hit = False
+            if mode == "options":
+                se = float(orig.get("spot_entry") or 0.0)
+                sc = float(et.get("spot_current") or 0.0)
+                if se > 0 and sc > 0:
+                    smove = ((sc - se) / se) * 100.0
+                    is_pe = (orig.get("option_type") == "PE")
+                    if (not is_pe and smove <= -2.5) or (is_pe and smove >= 2.5):
+                        spot_sl_hit = True
+
+            if is_eod_squareoff_window or p_pct <= eff_sl or p_pct >= tgt_pct or spot_sl_hit:
                 exit_px = float(et.get("current_price") or orig.get("entry_price") or 0.0)
                 orig["status"] = "CLOSED"
                 orig["exit_price"] = round(exit_px, 2)
@@ -1537,6 +1602,8 @@ def get_paper_portfolio(mode: str = "fno", auto_create: bool = True) -> Dict[str
                     orig["exit_reason"] = "AUTO_TARGET"
                 elif p_pct <= eff_sl:
                     orig["exit_reason"] = exit_tag
+                elif spot_sl_hit:
+                    orig["exit_reason"] = "AUTO_SPOT_SL"
                 else:
                     orig["exit_reason"] = "AUTO_EOD_SQUAREOFF"
                 orig["closed_at"] = now_ist.strftime("%d-%m-%Y %I:%M %p IST")
@@ -1829,43 +1896,107 @@ def scan_intraday_breaking_paper_trades(max_extra_per_day: int = 3) -> None:
                 continue
             strong_candidates.append(c)
 
-        if not strong_candidates:
-            continue
-
-        strong_candidates.sort(
-            key=lambda x: abs(int(x.get("sentiment_analysis", {}).get("score", 0) or 0)),
-            reverse=True,
-        )
-        # Validate top candidates against chart technicals + chasing guard before entering
         chosen: List[Dict[str, Any]] = []
         price_map: Dict[str, Dict[str, float]] = {}
-        for cand in strong_candidates[:6]:
-            if len(chosen) >= remaining_slots:
-                break
-            sym = (cand.get("symbol") or "").strip().upper()
-            tech = get_stock_technicals(sym)
-            meta_sc = _score_stock_with_chart(cand, tech, yesterday_start, nifty_regime=nifty_regime)
-            tags = meta_sc.get("criteria_tags") or []
-            if meta_sc.get("conviction_score", 0) < 72:
-                continue
-            if m == "stock" and float(pinfo.get("current_price") or meta_sc.get("current_price") or 0.0) < 25.0:
-                continue
-            if "Below 50/200 EMA ⚠️" in tags or "Above 50/200 EMA ⚠️" in tags:
-                continue
-            if not any(t.startswith("Supertrend ") or t.startswith("EMA 20/50/200") for t in tags):
-                continue
-            pinfo = get_open_and_live_price(sym)
-            prev_c = float(pinfo.get("prev_close") or 0.0)
-            curr_p = float(pinfo.get("current_price") or 0.0)
-            is_bear = "BEARISH" in (cand.get("classification") or {}).get("direction", "")
-            if prev_c > 0 and curr_p > 0:
-                day_move = ((curr_p - prev_c) / prev_c) * 100.0
-                if (not is_bear and day_move > 4.0) or (is_bear and day_move < -4.0):
+        if strong_candidates:
+            strong_candidates.sort(
+                key=lambda x: abs(int(x.get("sentiment_analysis", {}).get("score", 0) or 0)),
+                reverse=True,
+            )
+            # Validate top candidates against chart technicals + chasing guard before entering
+            for cand in strong_candidates[:6]:
+                if len(chosen) >= remaining_slots:
+                    break
+                sym = (cand.get("symbol") or "").strip().upper()
+                tech = get_stock_technicals(sym)
+                meta_sc = _score_stock_with_chart(cand, tech, yesterday_start, nifty_regime=nifty_regime)
+                tags = meta_sc.get("criteria_tags") or []
+                if meta_sc.get("conviction_score", 0) < 72:
                     continue
-            enriched_cand = dict(cand)
-            enriched_cand.update(meta_sc)
-            chosen.append(enriched_cand)
-            price_map[sym] = pinfo
+                if "Below 50/200 EMA ⚠️" in tags or "Above 50/200 EMA ⚠️" in tags:
+                    continue
+                if not any(t.startswith("Supertrend ") or t.startswith("EMA 20/50/200") for t in tags):
+                    continue
+                pinfo = get_open_and_live_price(sym)
+                prev_c = float(pinfo.get("prev_close") or 0.0)
+                curr_p = float(pinfo.get("current_price") or 0.0)
+                if m == "stock" and float(curr_p or meta_sc.get("current_price") or 0.0) < 25.0:
+                    continue
+                is_bear = "BEARISH" in (cand.get("classification") or {}).get("direction", "")
+                if prev_c > 0 and curr_p > 0:
+                    day_move = ((curr_p - prev_c) / prev_c) * 100.0
+                    if (not is_bear and day_move > 4.0) or (is_bear and day_move < -4.0):
+                        continue
+                enriched_cand = dict(cand)
+                enriched_cand.update(meta_sc)
+                chosen.append(enriched_cand)
+                price_map[sym] = pinfo
+
+        if not chosen and m in ("fno", "options", "stock"):
+            # Primary Real-Time Shockwave (when Upstox is connected): scans ALL F&O or Cash stocks in 1-4 batch calls
+            try:
+                from upstox_client import get_access_token, get_all_nse_eq_symbols, get_batch_quotes
+                if get_access_token():
+                    if m == "stock":
+                        scan_syms = [s for s in get_all_nse_eq_symbols() if s not in NSE_FNO_SYMBOLS and s not in existing_syms]
+                    else:
+                        scan_syms = [s for s in NSE_FNO_SYMBOLS if s not in existing_syms]
+                    quotes = get_batch_quotes(scan_syms)
+                    movers = []
+                    for sym, q in quotes.items():
+                        chg = float(q.get("day_chg_pct") or 0.0)
+                        cp = float(q.get("current_price") or 0.0)
+                        op = float(q.get("open_price") or 0.0)
+                        if cp <= 0 or (m == "stock" and cp < 25.0):
+                            continue
+                        if m == "stock":
+                            if not (3.5 <= chg <= 9.0 and (op <= 0 or cp >= op)):
+                                continue
+                        else:
+                            if not (3.5 <= abs(chg) <= 9.0):
+                                continue
+                            if op > 0 and ((chg < 0 and cp > op) or (chg > 0 and cp < op)):
+                                continue
+                        movers.append((sym, q, chg))
+                    movers.sort(key=lambda x: abs(x[2]), reverse=True)
+                    for sym, q, chg in movers[:8]:
+                        if len(chosen) >= remaining_slots:
+                            break
+                        tech = get_stock_technicals(sym) or {}
+                        vol_r = float(tech.get("vol_ratio") or 0.0)
+                        if vol_r < 2.0:
+                            continue
+                        is_bear = (chg < 0)
+                        seg_label = "Cash/Micro" if m == "stock" else "F&O"
+                        chosen.append({
+                            "symbol": sym,
+                            "company_name": sym,
+                            "headline": f"Upstox Live {seg_label} Shockwave ({chg}% | Vol {vol_r}x)",
+                            "source": f"Upstox Live {seg_label} Scanner",
+                            "announced_at": now_ist.strftime("%d-%m-%Y %I:%M %p IST"),
+                            "pdf_url": "",
+                            "is_fno": sym in NSE_FNO_SYMBOLS,
+                            "is_digested": False,
+                            "classification": {
+                                "direction": "SEVERE_BEARISH" if is_bear else "EXPLOSIVE_BULLISH",
+                                "severity": "CRITICAL_SHOCK" if is_bear else "CRITICAL_RALLY",
+                                "is_catalyst": True,
+                            },
+                            "sentiment_analysis": {
+                                "score": -9 if is_bear else 9,
+                                "rating": f"{'BEARISH' if is_bear else 'BULLISH'} (Upstox {round(abs(chg), 1)}%)",
+                            },
+                            "conviction_score": min(95, 78 + int(min(15, vol_r * 3))),
+                            "criteria_tags": [f"Upstox {chg}%", f"Vol {vol_r}x"],
+                            "current_price": q["current_price"],
+                        })
+                        price_map[sym] = {
+                            "open_price": q["open_price"],
+                            "current_price": q["current_price"],
+                            "prev_close": q["prev_close"],
+                        }
+            except Exception as e:
+                print(f"[Paper Trading] Upstox shockwave scan error: {e}")
 
         if not chosen and m in ("fno", "options", "stock"):
             # Fallback: Intraday Price+Volume Shockwave via cached 1H Scanner
