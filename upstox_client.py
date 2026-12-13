@@ -20,6 +20,7 @@ UPSTOX_OPTION_CONTRACTS_URL = "https://api.upstox.com/v2/option/contract"
 UPSTOX_NSE_INSTRUMENTS_URL = "https://assets.upstox.com/market-quote/instruments/exchange/NSE.json.gz"
 
 _LOCK = threading.RLock()
+_INSTRUMENTS_LOAD_LOCK = threading.Lock()
 _TOKEN_CACHE: Dict[str, Any] = {}
 _INSTRUMENTS_CACHE: Dict[str, Any] = {
     "ts": 0.0,
@@ -163,32 +164,40 @@ def _load_nse_instruments(force: bool = False) -> Dict[str, str]:
         if not force and _INSTRUMENTS_CACHE["eq_map"] and (now_ts - _INSTRUMENTS_CACHE["ts"] < 43200):
             return _INSTRUMENTS_CACHE["eq_map"]
 
-    try:
-        resp = requests.get(UPSTOX_NSE_INSTRUMENTS_URL, timeout=25)
-        if not resp.ok:
-            return _INSTRUMENTS_CACHE["eq_map"]
-        raw = gzip.decompress(resp.content).decode("utf-8")
-        items = json.loads(raw)
-        eq_map: Dict[str, str] = {"^NSEI": "NSE_INDEX|Nifty 50", "^NSEBANK": "NSE_INDEX|Nifty Bank"}
-        eq_by_key: Dict[str, str] = {"NSE_INDEX|Nifty 50": "^NSEI", "NSE_INDEX|Nifty Bank": "^NSEBANK"}
-        all_eq: List[str] = []
-        for it in items:
-            if it.get("segment") == "NSE_EQ" and it.get("instrument_type") == "EQ":
-                sym = (it.get("trading_symbol") or "").strip().upper()
-                ikey = (it.get("instrument_key") or "").strip()
-                if sym and ikey and sym not in eq_map:
-                    eq_map[sym] = ikey
-                    eq_by_key[ikey] = sym
-                    all_eq.append(sym)
+    with _INSTRUMENTS_LOAD_LOCK:
+        now_ts = time.time()
         with _LOCK:
-            _INSTRUMENTS_CACHE["ts"] = now_ts
-            _INSTRUMENTS_CACHE["eq_map"] = eq_map
-            _INSTRUMENTS_CACHE["eq_by_key"] = eq_by_key
-            _INSTRUMENTS_CACHE["all_eq_symbols"] = sorted(all_eq)
-        return eq_map
-    except Exception as e:
-        print(f"[Upstox] Instrument master load error: {e}")
-        return _INSTRUMENTS_CACHE["eq_map"]
+            if not force and _INSTRUMENTS_CACHE["eq_map"] and (now_ts - _INSTRUMENTS_CACHE["ts"] < 43200):
+                return _INSTRUMENTS_CACHE["eq_map"]
+        try:
+            try:
+                resp = requests.get(UPSTOX_NSE_INSTRUMENTS_URL, timeout=25)
+            except requests.exceptions.SSLError:
+                resp = requests.get(UPSTOX_NSE_INSTRUMENTS_URL, timeout=25, verify=False)
+            if not resp.ok:
+                return _INSTRUMENTS_CACHE["eq_map"]
+            raw = gzip.decompress(resp.content).decode("utf-8")
+            items = json.loads(raw)
+            eq_map: Dict[str, str] = {"^NSEI": "NSE_INDEX|Nifty 50", "^NSEBANK": "NSE_INDEX|Nifty Bank"}
+            eq_by_key: Dict[str, str] = {"NSE_INDEX|Nifty 50": "^NSEI", "NSE_INDEX|Nifty Bank": "^NSEBANK"}
+            all_eq: List[str] = []
+            for it in items:
+                if it.get("segment") == "NSE_EQ" and it.get("instrument_type") == "EQ":
+                    sym = (it.get("trading_symbol") or "").strip().upper()
+                    ikey = (it.get("instrument_key") or "").strip()
+                    if sym and ikey and sym not in eq_map:
+                        eq_map[sym] = ikey
+                        eq_by_key[ikey] = sym
+                        all_eq.append(sym)
+            with _LOCK:
+                _INSTRUMENTS_CACHE["ts"] = now_ts
+                _INSTRUMENTS_CACHE["eq_map"] = eq_map
+                _INSTRUMENTS_CACHE["eq_by_key"] = eq_by_key
+                _INSTRUMENTS_CACHE["all_eq_symbols"] = sorted(all_eq)
+            return eq_map
+        except Exception as e:
+            print(f"[Upstox] Instrument master load error: {e}")
+            return _INSTRUMENTS_CACHE["eq_map"]
 
 
 def get_instrument_key(symbol: str) -> str:

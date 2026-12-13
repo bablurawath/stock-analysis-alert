@@ -1430,6 +1430,24 @@ def get_paper_portfolio(mode: str = "fno", auto_create: bool = True) -> Dict[str
     live_map: Dict[str, Dict[str, float]] = {}
     live_oc_map: Dict[str, Dict[str, Any]] = {}
     if active_symbols:
+        # Pre-warm price cache with a single Upstox batch call during market hours
+        if market.get("is_open"):
+            try:
+                from upstox_client import get_access_token, get_batch_quotes
+                if get_access_token():
+                    u_batch = get_batch_quotes(active_symbols)
+                    now_warm = time.time()
+                    with _CACHE_LOCK:
+                        for sym, uq in u_batch.items():
+                            if float(uq.get("current_price") or 0.0) > 0:
+                                _PRICE_CACHE[sym] = (now_warm, {
+                                    "open_price": uq["open_price"],
+                                    "current_price": uq["current_price"],
+                                    "prev_close": uq["prev_close"],
+                                    "chart_closes": [],
+                                })
+            except Exception:
+                pass
         with ThreadPoolExecutor(max_workers=5) as ex:
             results = list(ex.map(get_open_and_live_price, active_symbols))
             for sym, info in zip(active_symbols, results):

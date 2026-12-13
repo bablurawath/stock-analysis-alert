@@ -400,8 +400,22 @@ def api_paper_trading_history(mode: Optional[str] = None, limit: int = 200):
 
 
 @app.get("/api/upstox/status")
-def api_upstox_status():
-    return JSONResponse(content=get_upstox_status())
+def api_upstox_status(probe: bool = False):
+    status = get_upstox_status()
+    if probe and status.get("connected"):
+        from upstox_client import fetch_upstox_option_chain, get_batch_quotes
+        t0 = time.time()
+        quotes = get_batch_quotes(["RELIANCE", "BEL", "^NSEI"])
+        oc = fetch_upstox_option_chain("BEL")
+        status["probe"] = {
+            "latency_ms": round((time.time() - t0) * 1000),
+            "quotes_ok": len(quotes) > 0,
+            "quotes_sample": quotes,
+            "option_chain_ok": bool(oc.get("strikes")),
+            "option_chain_expiry": oc.get("expiry", ""),
+            "option_chain_strikes": len(oc.get("strikes", [])),
+        }
+    return JSONResponse(content=status)
 
 
 @app.get("/api/upstox/login")
