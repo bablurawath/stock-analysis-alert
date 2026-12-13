@@ -89,6 +89,9 @@ def _score_pick_for_sector(sym: str, q: Dict[str, float], tech: Dict[str, Any], 
         if st == "BUY":
             score += 12
             reasons.append("ST BUY")
+        elif st == "SELL":
+            score -= 12
+            reasons.append("ST SELL ⚠️")
         if 48 <= rsi <= 70:
             score += 6
         elif rsi > 75:
@@ -111,6 +114,9 @@ def _score_pick_for_sector(sym: str, q: Dict[str, float], tech: Dict[str, Any], 
         if st == "SELL":
             score += 12
             reasons.append("ST SELL")
+        elif st == "BUY":
+            score -= 12
+            reasons.append("ST BUY ⚠️")
         if 30 <= rsi <= 52:
             score += 6
         elif rsi < 25:
