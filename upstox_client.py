@@ -262,8 +262,8 @@ def get_batch_quotes(symbols: List[str]) -> Dict[str, Dict[str, float]]:
                 ohlc = q.get("ohlc") or {}
                 ltp = float(q.get("last_price") or ohlc.get("close") or 0.0)
                 open_p = float(ohlc.get("open") or ltp)
-                net_chg = float(q.get("net_change") or 0.0)
-                prev_c = (ltp - net_chg) if (ltp > 0 and net_chg != 0.0) else float(ohlc.get("close") or ltp)
+                raw_net_chg = q.get("net_change")
+                prev_c = (ltp - float(raw_net_chg)) if (raw_net_chg is not None and ltp > 0) else float(ohlc.get("close") or ltp)
                 high_p = float(ohlc.get("high") or ltp)
                 low_p = float(ohlc.get("low") or ltp)
                 vol = float(q.get("volume") or 0.0)
