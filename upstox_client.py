@@ -128,19 +128,21 @@ def get_access_token() -> str:
 
 def get_upstox_status() -> Dict[str, Any]:
     creds = _get_creds()
+    env_tok = os.getenv("UPSTOX_ACCESS_TOKEN", "").strip()
     tok = get_access_token()
     with _LOCK:
         meta = dict(_TOKEN_CACHE)
-    if not meta and tok:
+    if not meta and tok and not env_tok:
         meta = load_kv_state("upstox_auth") or {}
     return {
-        "configured": bool(creds["api_key"] and creds["api_secret"]),
+        "configured": bool(tok or (creds["api_key"] and creds["api_secret"])),
         "connected": bool(tok),
+        "auth_mode": "ANALYTICS_TOKEN" if env_tok else "OAUTH_DAILY",
         "session_date": _upstox_session_date(),
-        "user_name": meta.get("user_name", ""),
+        "user_name": "Analytics Token (Read-Only)" if env_tok else meta.get("user_name", ""),
         "updated_at": meta.get("updated_at", ""),
         "redirect_uri": creds["redirect_uri"],
-        "login_url": get_login_url(),
+        "login_url": "" if env_tok else get_login_url(),
     }
 
 
