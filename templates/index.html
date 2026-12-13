@@ -129,7 +129,7 @@
         // ====================================================================
         // 1. NAVBAR COMPONENT
         // ====================================================================
-        function Navbar({ activeFilter, onSelectFnoPaper, onSelectOptionsPaper, onSelectStockPaper, onSelectSwingSupertrend }) {
+        function Navbar({ activeFilter, onSelectFnoPaper, onSelectOptionsPaper, onSelectStockPaper, onSelectSwingSupertrend, onSelectSectorPulse }) {
             const [showAdminModal, setShowAdminModal] = useState(false);
             const [adminKey, setAdminKey] = useState('');
             const [adminError, setAdminError] = useState('');
@@ -223,6 +223,15 @@
                                     <i className="fa-solid fa-wave-square text-xs"></i>
                                     <span className="hidden sm:inline">Swing ST (218)</span>
                                     <span className="sm:hidden">Swing ST</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={onSelectSectorPulse}
+                                    className={`inline-flex items-center space-x-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-bold border transition duration-200 whitespace-nowrap ${activeFilter === 'SECTOR_PULSE' ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-black border-amber-300 shadow-lg shadow-amber-500/30' : 'bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 hover:text-white border-amber-400/40'}`}
+                                    title="Today's Bullish & Bearish Sectors + Stocks Worth Betting">
+                                    <i className="fa-solid fa-fire text-xs"></i>
+                                    <span className="hidden sm:inline">Sector Pulse</span>
+                                    <span className="sm:hidden">Sectors</span>
                                 </button>
                                 <button
                                     type="button"
@@ -2708,6 +2717,113 @@
         // ====================================================================
         // 4E. 218 F&O CASH SWING SUPERTREND (1H & 1D + ADX>25 + 200 EMA)
         // ====================================================================
+        function SectorPulseView({ data, loading, onRefresh }) {
+            if (loading && !data) {
+                return (
+                    <div className="bg-gray-900/60 border border-gray-800 rounded-2xl p-8 text-center text-gray-400">
+                        <i className="fa-solid fa-spinner fa-spin text-amber-400 text-2xl mb-3"></i>
+                        <div className="text-sm font-semibold">Scanning 10 NSE Sectors &amp; Leaders...</div>
+                    </div>
+                );
+            }
+            const sectors = (data && data.sectors) || [];
+            const picks = (data && data.top_bet_picks) || [];
+            return (
+                <div className="space-y-6">
+                    <div className="flex flex-wrap items-center justify-between gap-3 bg-gray-900/70 border border-gray-800 rounded-2xl p-4">
+                        <div>
+                            <h2 className="text-lg font-bold text-white flex items-center gap-2">
+                                <i className="fa-solid fa-fire text-amber-400"></i>
+                                <span>Sector Pulse &amp; Stocks Worth Betting</span>
+                            </h2>
+                            <p className="text-xs text-gray-400 mt-0.5">
+                                {data?.updated_at ? `Updated: ${data.updated_at}` : 'Live Sector Breadth'} · {data?.bullish_count || 0} Bullish · {data?.bearish_count || 0} Bearish
+                            </p>
+                        </div>
+                        <button
+                            type="button"
+                            onClick={onRefresh}
+                            disabled={loading}
+                            className="px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-400/40 transition">
+                            <i className={`fa-solid fa-rotate mr-1.5 ${loading ? 'fa-spin' : ''}`}></i>
+                            Refresh
+                        </button>
+                    </div>
+
+                    {picks.length > 0 && (
+                        <div className="bg-gray-900/70 border border-emerald-500/30 rounded-2xl p-4">
+                            <h3 className="text-sm font-bold text-emerald-300 mb-3">
+                                🎯 Top Stocks Worth Betting Right Now (Aligned with Trending Sectors)
+                            </h3>
+                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+                                {picks.map((p) => {
+                                    const isBull = p.trend === 'BULLISH';
+                                    return (
+                                        <div key={p.symbol} className={`rounded-xl p-3 border ${isBull ? 'bg-emerald-950/30 border-emerald-500/30' : 'bg-rose-950/30 border-rose-500/30'}`}>
+                                            <div className="flex items-center justify-between">
+                                                <span className="font-bold text-white text-sm">{p.symbol}</span>
+                                                <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${isBull ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'}`}>
+                                                    {p.action}
+                                                </span>
+                                            </div>
+                                            <div className="text-[11px] text-gray-400 mt-0.5">{p.sector}</div>
+                                            <div className="flex items-baseline justify-between mt-2">
+                                                <span className="text-base font-bold text-white">₹{p.current_price}</span>
+                                                <span className={`text-xs font-bold ${p.day_chg_pct >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                                    {p.day_chg_pct >= 0 ? '+' : ''}{p.day_chg_pct}%
+                                                </span>
+                                            </div>
+                                            <div className="text-[11px] text-gray-300 mt-2 flex flex-wrap gap-1.5">
+                                                <span className="bg-gray-800 px-1.5 py-0.5 rounded">Score {p.bet_score}/100</span>
+                                                <span className="bg-gray-800 px-1.5 py-0.5 rounded">Vol {p.vol_ratio}x</span>
+                                                <span className="bg-gray-800 px-1.5 py-0.5 rounded">RSI {p.rsi}</span>
+                                            </div>
+                                            <div className="text-[10px] text-gray-400 mt-1.5">{(p.reasons || []).join(' · ')}</div>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        </div>
+                    )}
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        {sectors.map((sec) => {
+                            const badgeCls = sec.trend === 'BULLISH'
+                                ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                                : sec.trend === 'BEARISH'
+                                    ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+                                    : 'bg-gray-700/40 text-gray-300 border-gray-600/40';
+                            return (
+                                <div key={sec.sector} className="bg-gray-900/70 border border-gray-800 rounded-2xl p-4">
+                                    <div className="flex items-center justify-between">
+                                        <div>
+                                            <div className="font-bold text-white text-sm">{sec.sector}</div>
+                                            <div className="text-[11px] text-gray-400 mt-0.5">
+                                                Breadth: {sec.green_count}/{sec.total_count} green ({sec.breadth_pct}%) · Above Open: {sec.above_open_count}/{sec.total_count}
+                                            </div>
+                                        </div>
+                                        <div className="text-right">
+                                            <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${badgeCls}`}>{sec.trend}</span>
+                                            <div className={`text-sm font-bold mt-1 ${sec.avg_chg_pct >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                                {sec.avg_chg_pct >= 0 ? '+' : ''}{sec.avg_chg_pct}%
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div className="mt-3 flex flex-wrap gap-2">
+                                        {(sec.top_movers || []).map((m) => (
+                                            <span key={m.symbol} className="text-[11px] bg-gray-800/80 border border-gray-700 px-2 py-1 rounded-lg text-gray-200">
+                                                <b>{m.symbol}</b> ₹{m.current_price} (<span className={m.day_chg_pct >= 0 ? 'text-emerald-400' : 'text-rose-400'}>{m.day_chg_pct >= 0 ? '+' : ''}{m.day_chg_pct}%</span>)
+                                            </span>
+                                        ))}
+                                    </div>
+                                </div>
+                            );
+                        })}
+                    </div>
+                </div>
+            );
+        }
+
         function SwingSupertrendView({ data, loading, interval, universe, onChangeInterval, onChangeUniverse, onRefresh, onBroadcast, broadcasting }) {
             const [tab, setTab] = useState('TRENDS');
             const [search, setSearch] = useState('');
@@ -3864,6 +3980,21 @@
             const [swingUniverse, setSwingUniverse] = useState('all');
             const [loadingSwing, setLoadingSwing] = useState(false);
             const [broadcastingSwing, setBroadcastingSwing] = useState(false);
+            const [sectorData, setSectorData] = useState(null);
+            const [loadingSector, setLoadingSector] = useState(false);
+
+            const fetchSectorPulse = async (refresh = false) => {
+                setLoadingSector(true);
+                try {
+                    const res = await fetch(`/api/sector-pulse?refresh=${refresh}`);
+                    const json = await res.json();
+                    setSectorData(json);
+                } catch (e) {
+                    console.error('Error loading sector pulse:', e);
+                } finally {
+                    setLoadingSector(false);
+                }
+            };
 
             const fetchSwingSupertrend = async (iv = swingInterval, refresh = false, uni = swingUniverse) => {
                 setLoadingSwing(true);
@@ -4308,6 +4439,7 @@
                         onSelectOptionsPaper={() => { setActiveFilter('OPTIONS_PAPER_TRADING'); fetchPaperPortfolio('options'); requestAnimationFrame(() => mainContentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }}
                         onSelectStockPaper={() => { setActiveFilter('STOCK_PAPER_TRADING'); fetchPaperPortfolio('stock'); requestAnimationFrame(() => mainContentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }}
                         onSelectSwingSupertrend={() => { setActiveFilter('SWING_SUPERTREND'); fetchSwingSupertrend(swingInterval, false); requestAnimationFrame(() => mainContentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }}
+                        onSelectSectorPulse={() => { setActiveFilter('SECTOR_PULSE'); fetchSectorPulse(false); requestAnimationFrame(() => mainContentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }}
                     />
                     <StatsBanner
                         activeFilter={activeFilter}
@@ -4859,6 +4991,12 @@
                             <FnoLeaderboardView onSelectStock={handleOpenLeaderboardStock} />
                         ) : activeFilter === '5PCT_MOVERS' ? (
                             <Fno5PctMoversView onSelectStock={handleOpenLeaderboardStock} />
+                        ) : activeFilter === 'SECTOR_PULSE' ? (
+                            <SectorPulseView
+                                data={sectorData}
+                                loading={loadingSector}
+                                onRefresh={() => fetchSectorPulse(true)}
+                            />
                         ) : activeFilter === 'SWING_SUPERTREND' ? (
                             <SwingSupertrendView
                                 data={swingData}

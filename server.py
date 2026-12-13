@@ -29,6 +29,7 @@ from upstox_client import (
     get_login_url,
     get_upstox_status,
 )
+from sector_service import broadcast_sector_pulse, get_sector_pulse
 from technicals import get_stock_technicals
 from exchange_client import fetch_latest_announcements
 from fno_service import (
@@ -169,6 +170,8 @@ def background_worker():
                     broadcast_shockwave_alerts(force=False)
                     broadcast_nifty50_supertrend_alerts(force=False)
                     broadcast_swing_supertrend_alerts(force=False, interval="1h")
+                if (now_ist.hour == 10 and 5 <= now_ist.minute <= 15) or (now_ist.hour == 13 and 30 <= now_ist.minute <= 40):
+                    broadcast_sector_pulse(force=False)
                 if now_ist.hour == 15 and now_ist.minute >= 18:
                     broadcast_swing_supertrend_alerts(force=False, interval="1d")
                 if now_ist.hour == 15 and 18 <= now_ist.minute <= 40:
@@ -397,6 +400,16 @@ def api_paper_trading_reset(mode: str = "fno"):
 def api_paper_trading_history(mode: Optional[str] = None, limit: int = 200):
     data = get_paper_history_report(mode=mode, limit=limit)
     return JSONResponse(content=data)
+
+
+@app.get("/api/sector-pulse")
+def api_sector_pulse(refresh: bool = False):
+    return JSONResponse(content=get_sector_pulse(force_refresh=refresh))
+
+
+@app.get("/api/broadcast/sector-pulse")
+def api_broadcast_sector_pulse(force: bool = True):
+    return JSONResponse(content=broadcast_sector_pulse(force=force))
 
 
 @app.get("/api/upstox/status")
