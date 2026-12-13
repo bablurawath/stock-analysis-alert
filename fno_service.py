@@ -176,6 +176,24 @@ def fetch_live_nse_option_chain(symbol: str, expiry: Optional[str] = None) -> Di
         if now_ts - c_ts < 25:
             return c_data
 
+    # Prefer Upstox v2 Option Chain when connected (zero NSE 403 blocks on Render)
+    try:
+        from upstox_client import fetch_upstox_option_chain, get_access_token
+        if get_access_token():
+            exp_iso = None
+            if expiry:
+                try:
+                    exp_iso = dt_cls.strptime(expiry, "%d-%b-%Y").strftime("%Y-%m-%d")
+                except Exception:
+                    exp_iso = expiry
+            u_oc = fetch_upstox_option_chain(clean_sym, expiry_date=exp_iso)
+            if u_oc and u_oc.get("strikes"):
+                u_oc["symbol"] = clean_sym
+                _NSE_OC_CACHE[cache_key] = (now_ts, u_oc)
+                return u_oc
+    except Exception:
+        pass
+
     for attempt in range(2):
         try:
             sess = _get_nse_option_session()
