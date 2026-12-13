@@ -863,6 +863,25 @@ def get_fno_strike_setup(cmp: float, vol: Dict[str, Any], symbol: str = "", tech
         k_otm_c = oc_strikes[min(len(oc_strikes) - 1, atm_idx + 1)]
         k_otm_p = oc_strikes[max(0, atm_idx - 1)]
 
+        # Balance OTM CE & PE premiums so equal capital is deployed on both sides
+        ce_cands = [oc_strikes[i] for i in range(atm_idx, min(len(oc_strikes), atm_idx + 3)) if oc_strikes[i] >= ref_spot]
+        pe_cands = [oc_strikes[i] for i in range(max(0, atm_idx - 2), atm_idx + 1) if oc_strikes[i] <= ref_spot]
+        best_diff = float("inf")
+        for kc in ce_cands:
+            c_ltp = float(((oc_rows.get(kc) or {}).get("CE") or {}).get("lastPrice") or 0.0)
+            if c_ltp <= 0:
+                continue
+            for kp in pe_cands:
+                if kc <= kp:
+                    continue
+                p_ltp = float(((oc_rows.get(kp) or {}).get("PE") or {}).get("lastPrice") or 0.0)
+                if p_ltp <= 0:
+                    continue
+                diff = abs(c_ltp - p_ltp)
+                if diff < best_diff:
+                    best_diff = diff
+                    k_otm_c, k_otm_p = kc, kp
+
         atm = int(k_atm) if float(k_atm).is_integer() else k_atm
         otm_c = int(k_otm_c) if float(k_otm_c).is_integer() else k_otm_c
         otm_p = int(k_otm_p) if float(k_otm_p).is_integer() else k_otm_p
