@@ -252,6 +252,7 @@ def get_sector_pulse(force_refresh: bool = False) -> Dict[str, Any]:
         "sectors": sectors_out,
         "bullish_sectors": bullish_sectors,
         "bearish_sectors": bearish_sectors,
+        "top_5_overall": all_bet_picks[:5],
         "top_bet_picks": all_bet_picks[:8],
     }
 

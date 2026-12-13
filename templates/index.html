@@ -2727,6 +2727,7 @@
                 );
             }
             const sectors = (data && data.sectors) || [];
+            const top5 = (data && data.top_5_overall) || ((data && data.top_bet_picks) || []).slice(0, 5);
             const picks = (data && data.top_bet_picks) || [];
             return (
                 <div className="space-y-6">
@@ -2749,6 +2750,47 @@
                             Refresh
                         </button>
                     </div>
+
+                    {top5.length > 0 && (
+                        <div className="bg-gradient-to-br from-amber-950/30 via-gray-900/80 to-gray-900 border border-amber-500/40 rounded-2xl p-4 shadow-lg">
+                            <div className="flex items-center justify-between mb-3">
+                                <h3 className="text-sm font-bold text-amber-300 flex items-center gap-2">
+                                    <i className="fa-solid fa-trophy"></i>
+                                    <span>Top 5 Overall Bets Today (Bullish + Bearish Sectors)</span>
+                                </h3>
+                                <span className="text-[11px] text-gray-400">Ranked #1 – #5 by Score &amp; Volume</span>
+                            </div>
+                            <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
+                                {top5.map((p, idx) => {
+                                    const isBull = p.trend === 'BULLISH';
+                                    return (
+                                        <div key={p.symbol} className={`rounded-xl p-3 border ${isBull ? 'bg-emerald-950/40 border-emerald-500/40' : 'bg-rose-950/40 border-rose-500/40'}`}>
+                                            <div className="flex items-center justify-between">
+                                                <span className="text-[11px] font-extrabold text-amber-300">#{idx + 1}</span>
+                                                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${isBull ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'}`}>
+                                                    {p.action}
+                                                </span>
+                                            </div>
+                                            <div className="font-bold text-white text-sm mt-1">{p.symbol}</div>
+                                            <div className="text-[10px] text-gray-400 truncate">{p.sector}</div>
+                                            <div className="flex items-baseline justify-between mt-2">
+                                                <span className="text-sm font-bold text-white">₹{p.current_price}</span>
+                                                <span className={`text-xs font-bold ${p.day_chg_pct >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                                    {p.day_chg_pct >= 0 ? '+' : ''}{p.day_chg_pct}%
+                                                </span>
+                                            </div>
+                                            <div className="text-[10px] text-gray-300 mt-1.5">
+                                                Score {p.bet_score}/100 · Vol {p.vol_ratio}x · RSI {p.rsi}
+                                            </div>
+                                            <div className="text-[10px] text-gray-400 mt-1">
+                                                {isBull ? `S1: ₹${p.support_1}` : `R1: ₹${p.resistance_1}`}
+                                            </div>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        </div>
+                    )}
 
                     {picks.length > 0 && (
                         <div className="bg-gray-900/70 border border-emerald-500/30 rounded-2xl p-4">
