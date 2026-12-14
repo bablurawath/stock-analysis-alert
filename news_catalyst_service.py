@@ -285,14 +285,29 @@ def classify_catalyst(text: str) -> Dict[str, Any]:
     """
     t_lower = text.lower()
 
-    # Check Bearish Shocks first
-    matched_bearish = [kw for kw in BEARISH_SHOCK_KEYWORDS if kw in t_lower]
+    # If headline/text has explicit positive market reaction or analyst praise, don't let neutral M&A words
+    # like "acquisition" trigger a false CRITICAL_SHOCK bearish alert.
+    has_explicit_bull_cue = any(w in t_lower for w in [
+        "rises ", "rose ", "surges", "jumps", "gains ", "rallies", "positive", "accretive", "upgrade"
+    ])
+    hard_bear_words = {
+        "it raid", "ed search", "warning letter", "import alert", "auditor resigned",
+        "forensic audit", "insolvency", "nclt", "cbi", "fraud", "default", "penalty",
+        "slumps", "crashes", "plunges", "falls ", "drops ", "tumbles", "stake sale",
+    }
+    has_hard_bear = any(hb in t_lower for hb in hard_bear_words)
+
+    # Check Bearish Shocks first (skipping M&A false-positives when reaction is clearly positive)
+    matched_bearish = [
+        kw for kw in BEARISH_SHOCK_KEYWORDS
+        if kw in t_lower and not (kw in ("acquisition", "acquire") and has_explicit_bull_cue and not has_hard_bear)
+    ]
     if matched_bearish:
         kw = matched_bearish[0]
         is_critical = any(k in t_lower for k in [
-            "acquisition", "stake sale", "it raid", "ed search", "warning letter",
+            "stake sale", "it raid", "ed search", "warning letter",
             "import alert", "auditor resigned", "forensic audit", "insolvency", "nclt", "cbi"
-        ])
+        ]) or (kw == "acquisition" and has_hard_bear)
         severity = "CRITICAL_SHOCK" if is_critical else "HIGH_IMPACT"
         expected_move = "15% to 25%+ Downside Crash" if is_critical else "5% to 10% Gap-Down"
 
