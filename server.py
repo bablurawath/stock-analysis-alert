@@ -72,6 +72,7 @@ from supertrend_scanner import (
     scan_index_1m_supertrend_breakouts,
     broadcast_index_1m_supertrend_alerts,
     broadcast_index_5m_supertrend_alerts,
+    broadcast_cash_supertrend_alerts,
     scan_swing_supertrend_218,
     broadcast_swing_supertrend_alerts
 )
@@ -171,6 +172,7 @@ def background_worker():
                     broadcast_shockwave_alerts(force=False)
                     broadcast_nifty50_supertrend_alerts(force=False, interval="5m")
                     broadcast_nifty50_supertrend_alerts(force=False, interval="15m")
+                    broadcast_cash_supertrend_alerts(force=False, interval="15m")
                     broadcast_swing_supertrend_alerts(force=False, interval="1h")
                 if (now_ist.hour == 10 and 5 <= now_ist.minute <= 15) or (now_ist.hour == 13 and 30 <= now_ist.minute <= 40):
                     broadcast_sector_pulse(force=False)

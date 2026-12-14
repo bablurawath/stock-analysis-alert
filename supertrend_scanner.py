@@ -781,3 +781,75 @@ def broadcast_swing_supertrend_alerts(force: bool = False, interval: str = "1h",
     if sent_count > 0:
         return {"status": "SUCCESS", "sent_count": sent_count, "breakouts": [b for _, b in fresh[:8]]}
     return {"status": "FAILED", "message": "Failed to send Swing Supertrend Telegram alert(s)."}
+
+
+_LAST_CASH_ST_SCAN_TS: Dict[str, float] = {}
+
+
+def broadcast_cash_supertrend_alerts(force: bool = False, interval: str = "15m") -> Dict[str, Any]:
+    """
+    Scans NIFTY Midcap 100 + Smallcap 100 (200 stocks) on 5m/15m Supertrend(10,3)
+    and sends Telegram alerts ONLY for fresh flips backed by Volume >= 1.5x.
+    """
+    iv = interval if interval in ("5m", "15m") else "15m"
+    now_ts = time.time()
+    if not force and (now_ts - _LAST_CASH_ST_SCAN_TS.get(iv, 0.0)) < 300:
+        return {"status": "COOLDOWN", "message": f"Cash {iv} cooldown active."}
+
+    now_ist = _get_ist_now()
+    if not force:
+        if now_ist.weekday() >= 5:
+            return {"status": "SKIPPED", "message": "Weekend — market closed."}
+        mins = now_ist.hour * 60 + now_ist.minute
+        if mins < (9 * 60 + 25) or mins > (15 * 60 + 20):
+            return {"status": "SKIPPED", "message": "Outside market hours."}
+
+    _LAST_CASH_ST_SCAN_TS[iv] = now_ts
+    mc100 = set(get_nifty_midcap_100_symbols())
+    sc100 = set(get_nifty_smallcap_100_symbols())
+    targets = sorted(mc100 | sc100)
+
+    with ThreadPoolExecutor(max_workers=12) as ex:
+        raw_res = list(ex.map(lambda s: check_symbol_supertrend_flip(s, interval=iv, range_str="5d"), targets))
+
+    breakouts = [
+        r for r in raw_res
+        if r is not None and r.get("flipped") and float(r.get("vol_ratio") or 0.0) >= 1.5
+    ]
+    if not breakouts:
+        return {"status": "NO_BREAKOUTS", "message": f"No {iv} Mid/Smallcap flips with Vol >= 1.5x."}
+
+    today_iso = now_ist.strftime("%Y-%m-%d")
+    sent_keys = _load_sent_keys()
+    fresh = []
+    for b in breakouts:
+        dkey = f"ST_CASH_{today_iso}_{b['symbol']}_{b['signal']}_{iv}"
+        if dkey not in sent_keys:
+            fresh.append((dkey, b))
+
+    if not fresh:
+        return {"status": "ALREADY_SENT", "message": f"All {iv} Mid/Smallcap flips already notified today."}
+
+    newly_sent = []
+    sent_count = 0
+    for dkey, b in fresh[:6]:
+        sym = b["symbol"]
+        tag = "MIDCAP 100" if sym in mc100 else "SMALLCAP 100"
+        is_bull = b["signal"] == "BUY"
+        icon = "🚀" if is_bull else "💥"
+        title = f"{tag} {iv.upper()} ST {'BREAKOUT' if is_bull else 'BREAKDOWN'}"
+        lines = [
+            f"{icon} *{title}: {sym}*",
+            f"🔄 *Flip*: {b['prev_signal']} ➔ *{b['signal']}* ({iv} Supertrend 10,3)",
+            f"💰 *CMP*: *₹{b['cmp']:,.2f}* | *SL*: ₹{b['supertrend_level']:,.2f}",
+            f"📊 *RSI*: {b['rsi']} | *Volume*: *{b['vol_ratio']}x Avg*",
+            f"🕒 _{now_ist.strftime('%d-%m-%Y %I:%M %p IST')}_",
+        ]
+        if send_telegram_alert("\n".join(lines)):
+            newly_sent.append(dkey)
+            sent_count += 1
+
+    _mark_sent_keys(newly_sent)
+    if sent_count > 0:
+        return {"status": "SUCCESS", "sent_count": sent_count}
+    return {"status": "FAILED", "message": "Failed to send Mid/Smallcap Telegram alert(s)."}
