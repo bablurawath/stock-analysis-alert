@@ -276,12 +276,10 @@ def evaluate_market_digestion(news_time_str: str, now_ist: Optional[datetime] = 
         "digestion_note": "Market has digested this event."
     }
 
-def classify_catalyst(text: str) -> Dict[str, Any]:
+def classify_catalyst(text: str, symbol: str = "", use_ai: bool = True) -> Dict[str, Any]:
     """
-    Classifies corporate announcement or news text into:
-    - Direction: SEVERE_BEARISH, EXPLOSIVE_BULLISH, MODERATE_BEARISH, MODERATE_BULLISH, or NEUTRAL
-    - Impact Severity: CRITICAL, HIGH, MODERATE
-    - Trigger keyword & category
+    Classifies corporate announcement or news text using context-aware AI (Groq/Gemini)
+    with heuristic fallback so positive M&A/order news is never mislabeled as bearish.
     """
     t_lower = text.lower()
 
@@ -297,11 +295,63 @@ def classify_catalyst(text: str) -> Dict[str, Any]:
     }
     has_hard_bear = any(hb in t_lower for hb in hard_bear_words)
 
-    # Check Bearish Shocks first (skipping M&A false-positives when reaction is clearly positive)
     matched_bearish = [
         kw for kw in BEARISH_SHOCK_KEYWORDS
         if kw in t_lower and not (kw in ("acquisition", "acquire") and has_explicit_bull_cue and not has_hard_bear)
     ]
+    matched_bullish = [kw for kw in BULLISH_RUNNER_KEYWORDS if kw in t_lower]
+
+    # Use AI sentiment verification whenever a headline matches catalyst keywords or explicit bull/bear cues
+    if use_ai and (matched_bearish or matched_bullish or has_explicit_bull_cue or has_hard_bear):
+        try:
+            from ai_engine import classify_headline_sentiment_ai
+            ai_res = classify_headline_sentiment_ai(symbol, text)
+            if ai_res:
+                is_rel = ai_res.get("is_relevant", True)
+                ai_dir = str(ai_res.get("direction") or "NEUTRAL").upper()
+                drv = str(ai_res.get("driver") or "AI CATALYST").upper()[:36]
+                if not is_rel or ai_dir == "NEUTRAL":
+                    return {
+                        "is_catalyst": False,
+                        "direction": "NEUTRAL",
+                        "direction_label": "Routine / Non-Catalyst",
+                        "severity": "NORMAL",
+                        "severity_badge": "Routine",
+                        "expected_move": "Within daily ATR (±1.5%)",
+                        "trigger_keyword": drv,
+                        "option_focus": "None",
+                        "sentiment_color": "gray",
+                    }
+                if ai_dir in ("SEVERE_BEARISH", "MODERATE_BEARISH"):
+                    is_crit = (ai_dir == "SEVERE_BEARISH")
+                    return {
+                        "is_catalyst": True,
+                        "direction": ai_dir,
+                        "direction_label": "🔻 SEVERE BEARISH SHOCK (PUT SURGE RISK)" if is_crit else "⚠️ MODERATE BEARISH SLUMP",
+                        "severity": "CRITICAL_SHOCK" if is_crit else "HIGH_IMPACT",
+                        "severity_badge": "🚨 CRITICAL RISK" if is_crit else "⚠️ BEARISH IMPACT",
+                        "expected_move": "15% to 25%+ Downside Crash" if is_crit else "5% to 10% Gap-Down",
+                        "trigger_keyword": drv,
+                        "option_focus": "PUT (PE) Spikes",
+                        "sentiment_color": "rose",
+                    }
+                if ai_dir in ("EXPLOSIVE_BULLISH", "MODERATE_BULLISH"):
+                    is_crit = (ai_dir == "EXPLOSIVE_BULLISH")
+                    return {
+                        "is_catalyst": True,
+                        "direction": ai_dir,
+                        "direction_label": "🚀 EXPLOSIVE BULLISH (CALL RUNNER)" if is_crit else "⚡ BULLISH MOMENTUM",
+                        "severity": "CRITICAL_RALLY" if is_crit else "HIGH_IMPACT",
+                        "severity_badge": "🔥 EXPLOSIVE RALLY" if is_crit else "⚡ BULLISH IMPACT",
+                        "expected_move": "10% to 20%+ Upside Rally" if is_crit else "4% to 8% Gap-Up",
+                        "trigger_keyword": drv,
+                        "option_focus": "CALL (CE) Runners",
+                        "sentiment_color": "emerald",
+                    }
+        except Exception:
+            pass
+
+    # Heuristic fallback if AI is unavailable
     if matched_bearish:
         kw = matched_bearish[0]
         is_critical = any(k in t_lower for k in [
@@ -323,8 +373,9 @@ def classify_catalyst(text: str) -> Dict[str, Any]:
             "sentiment_color": "rose"
         }
 
-    # Check Bullish Runners
-    matched_bullish = [kw for kw in BULLISH_RUNNER_KEYWORDS if kw in t_lower]
+    # Check Bullish Runners (or explicit bullish reaction when AI unavailable)
+    if not matched_bullish and has_explicit_bull_cue and not has_hard_bear:
+        matched_bullish = ["POSITIVE REACTION"]
     if matched_bullish:
         kw = matched_bullish[0]
         is_critical = any(k in t_lower for k in [
@@ -974,7 +1025,7 @@ def get_high_impact_news_catalysts(force_refresh: bool = False, include_case_stu
         if not desc:
             continue
 
-        clf = classify_catalyst(desc)
+        clf = classify_catalyst(desc, symbol=sym)
         if clf["is_catalyst"] and sym not in seen_symbols:
             seen_symbols.add(sym)
             tech = get_stock_technicals(sym)
@@ -1009,7 +1060,7 @@ def get_high_impact_news_catalysts(force_refresh: bool = False, include_case_stu
         title = it["title"]
         desc = it["desc"]
 
-        clf = classify_catalyst(title + " " + desc)
+        clf = classify_catalyst(title + " " + desc, symbol=sym)
         if clf["is_catalyst"] and sym not in seen_symbols:
             seen_symbols.add(sym)
             tech = get_stock_technicals(sym)

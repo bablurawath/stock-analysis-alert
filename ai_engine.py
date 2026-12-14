@@ -205,3 +205,84 @@ def analyze_document(pdf_path: Path, company_name: str, subject: str) -> str:
         f"💡 *Key Note*: Disclosed in compliance with SEBI listing regulations.\n"
         f"🎯 *Sentiment*: Neutral 🟡"
     )
+
+
+_SENTIMENT_AI_CACHE: dict = {}
+
+
+def classify_headline_sentiment_ai(symbol: str, text: str) -> Optional[dict]:
+    """
+    Uses Groq (or Gemini fallback) to return accurate, context-aware sentiment JSON
+    for a stock headline/filing, eliminating keyword false-positives like positive
+    acquisitions or subsidiary/brokerage name mismatches.
+    """
+    import json as _json
+    import re as _re
+
+    clean_text = (text or "").strip()[:320]
+    sym_u = (symbol or "").strip().upper()
+    if not clean_text:
+        return None
+    cache_key = f"{sym_u}::{clean_text[:180]}"
+    if cache_key in _SENTIMENT_AI_CACHE:
+        return _SENTIMENT_AI_CACHE[cache_key]
+
+    sys_msg = (
+        "You are an Indian equity market sentiment classifier. Given a target NSE stock symbol "
+        "and a news headline/filing excerpt, return ONLY valid JSON with keys: "
+        '{"is_relevant": true/false, "direction": "EXPLOSIVE_BULLISH"|"MODERATE_BULLISH"|"NEUTRAL"|"MODERATE_BEARISH"|"SEVERE_BEARISH", "driver": "2-4 word reason"}. '
+        "Rules: "
+        "1) Set is_relevant=false if the news is primarily about a DIFFERENT company (e.g. PNB Housing Finance != PNB, SBI Securities != SBIN, LIC raising stake in another firm != LICI catalyst) or is a weekly recap/listicle. "
+        "2) Judge true market sentiment from context: e.g. 'rises 3% on acquisition; Nomura sees move as positive' is MODERATE_BULLISH or EXPLOSIVE_BULLISH, NEVER bearish. "
+        "3) Only use SEVERE_BEARISH for genuine shocks (fraud, IT/ED raid, auditor resignation, USFDA warning/import alert, major earnings/guidance crash, heavy discount stake sale)."
+    )
+    user_msg = f"Target Symbol: {sym_u or 'UNKNOWN'}\nText: {clean_text}"
+
+    raw_reply = None
+    if GROQ_API_KEY:
+        for model in ("llama-3.3-70b-versatile", "openai/gpt-oss-20b"):
+            try:
+                res = requests.post(
+                    "https://api.groq.com/openai/v1/chat/completions",
+                    headers={"Authorization": f"Bearer {GROQ_API_KEY}", "Content-Type": "application/json"},
+                    json={
+                        "model": model,
+                        "messages": [{"role": "system", "content": sys_msg}, {"role": "user", "content": user_msg}],
+                        "temperature": 0.0,
+                        "max_tokens": 120,
+                    },
+                    timeout=8,
+                    verify=False,
+                )
+                if res.status_code == 200:
+                    raw_reply = res.json()["choices"][0]["message"]["content"]
+                    break
+            except Exception:
+                continue
+
+    if not raw_reply and GEMINI_API_KEYS and time.time() >= GEMINI_COOLDOWN_UNTIL:
+        try:
+            client, _ = get_current_client()
+            if client:
+                resp = client.models.generate_content(
+                    model="gemini-3.1-flash-lite",
+                    contents=f"{sys_msg}\n\n{user_msg}",
+                )
+                raw_reply = resp.text
+        except Exception:
+            pass
+
+    if not raw_reply:
+        return None
+
+    try:
+        m = _re.search(r"\{.*\}", raw_reply, _re.DOTALL)
+        if not m:
+            return None
+        parsed = _json.loads(m.group(0))
+        if isinstance(parsed, dict) and "direction" in parsed:
+            _SENTIMENT_AI_CACHE[cache_key] = parsed
+            return parsed
+    except Exception:
+        pass
+    return None
