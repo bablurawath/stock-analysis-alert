@@ -952,7 +952,18 @@ def fetch_financial_news_rss() -> List[Dict[str, Any]]:
 
                 # Strip trailing " - Publisher" (e.g., "- Kotak Neo", "- Business Today") before ticker matching
                 headline_body = title.rsplit(" - ", 1)[0] if " - " in title else title
-                title_upper = headline_body.upper()
+                # Mask subsidiary/brokerage names so e.g. "PNB Housing" never matches PNB, "SBI Securities" never matches SBIN
+                masked_body = headline_body.upper()
+                for sub_phrase in (
+                    "PNB HOUSING", "PNB GILTS", "SBI SECURITIES", "SBI CARDS", "SBI CARD", "SBI LIFE", "SBI MUTUAL",
+                    "KOTAK SECURITIES", "KOTAK NEO", "KOTAK AMC", "KOTAK MAHINDRA AMC",
+                    "HDFC SECURITIES", "HDFC AMC", "HDFC LIFE", "HDFC ERGO",
+                    "ICICI SECURITIES", "ICICI DIRECT", "ICICI LOMBARD", "ICICI PRU", "ICICI PRUDENTIAL",
+                    "AXIS CAPITAL", "AXIS SECURITIES", "AXIS MUTUAL", "BAJAJ HOUSING", "TATA CAPITAL",
+                    "LIC HOUSING", "ADITYA BIRLA SUN LIFE", "MOTILAL OSWAL",
+                ):
+                    masked_body = masked_body.replace(sub_phrase, " ")
+                title_upper = masked_body
                 matched_syms = set()
 
                 for alias, sym in sorted(COMPANY_ALIASES.items(), key=lambda kv: len(kv[0]), reverse=True):
@@ -961,7 +972,10 @@ def fetch_financial_news_rss() -> List[Dict[str, Any]]:
                         matched_syms.add(sym)
 
                 for sym in NSE_FNO_SYMBOLS:
-                    if len(sym) >= 3 and (f" {sym} " in f" {title_upper} " or f"({sym})" in title_upper or f"{sym}:" in title_upper):
+                    # Match exact ticker in original case (e.g. 'BEL', 'HAL') or >=4-char uppercase symbol with word boundaries
+                    if len(sym) >= 4 and re.search(rf'(?<![A-Z0-9]){re.escape(sym)}(?![A-Z0-9])', title_upper):
+                        matched_syms.add(sym)
+                    elif len(sym) <= 3 and re.search(rf'(?<![A-Za-z0-9]){re.escape(sym)}(?![A-Za-z0-9])', headline_body):
                         matched_syms.add(sym)
 
                 # Only accept if headline clearly targets ONE single F&O stock (never multi-stock roundups)

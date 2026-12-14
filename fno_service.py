@@ -918,11 +918,10 @@ def get_fno_strike_setup(cmp: float, vol: Dict[str, Any], symbol: str = "", tech
                 liquidity_note = f"✅ Liquid NSE Chain (Min OI {min_leg_oi}, Spread {max_spread_pct}%)"
 
     if not is_live_nse:
-        # Fallback only if NSE live option chain is temporarily unreachable
-        otm_ce_prem = round(cmp * 0.013, 1) if cmp >= 100 else round(cmp * 0.015, 2)
-        otm_pe_prem = round(cmp * 0.011, 1) if cmp >= 100 else round(cmp * 0.013, 2)
-        atm_ce_prem = round(cmp * 0.016, 1) if cmp >= 100 else round(cmp * 0.018, 2)
-        atm_pe_prem = round(cmp * 0.015, 1) if cmp >= 100 else round(cmp * 0.017, 2)
+        # Pure data only: do not invent synthetic option premiums when live Option Chain is unavailable
+        price_source = "UNAVAILABLE"
+        liquidity_ok = False
+        liquidity_note = "⚠️ Live Option Chain unavailable — no assumed premiums"
 
     otm_tot_prem = round(otm_ce_prem + otm_pe_prem, 2)
     atm_tot_prem = round(atm_ce_prem + atm_pe_prem, 2)

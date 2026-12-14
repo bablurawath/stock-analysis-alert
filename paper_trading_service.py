@@ -512,7 +512,7 @@ def _score_stock_with_chart(
     s1 = float(pivots.get("s1", 0.0) or 0.0)
     r1 = float(pivots.get("r1", 0.0) or 0.0)
 
-    chart_pts = 15  # baseline if tech unavailable
+    chart_pts = 0  # require real technicals; never assume baseline points when data is missing
     if tech:
         chart_pts = 0
         # A. 20 / 50 / 200 EMA Trend Alignment (max 20 pts, -8 counter-trend penalty)
