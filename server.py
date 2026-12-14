@@ -71,6 +71,7 @@ from supertrend_scanner import (
     broadcast_nifty50_supertrend_alerts,
     scan_index_1m_supertrend_breakouts,
     broadcast_index_1m_supertrend_alerts,
+    broadcast_index_5m_supertrend_alerts,
     scan_swing_supertrend_218,
     broadcast_swing_supertrend_alerts
 )
@@ -168,7 +169,8 @@ def background_worker():
                     broadcast_tomorrow_fno_results(force=False)
                 if 9 <= now_ist.hour <= 15:
                     broadcast_shockwave_alerts(force=False)
-                    broadcast_nifty50_supertrend_alerts(force=False)
+                    broadcast_nifty50_supertrend_alerts(force=False, interval="5m")
+                    broadcast_nifty50_supertrend_alerts(force=False, interval="15m")
                     broadcast_swing_supertrend_alerts(force=False, interval="1h")
                 if (now_ist.hour == 10 and 5 <= now_ist.minute <= 15) or (now_ist.hour == 13 and 30 <= now_ist.minute <= 40):
                     broadcast_sector_pulse(force=False)
@@ -182,12 +184,13 @@ def background_worker():
         time.sleep(POLL_INTERVAL)
 
 def index_supertrend_1m_worker():
-    """Lightweight 30-second poller for NIFTY 50 & BANKNIFTY 1m Supertrend breakouts."""
+    """Lightweight 30-second poller for NIFTY 50 & BANKNIFTY 1m & 5m Supertrend breakouts."""
     while True:
         try:
             broadcast_index_1m_supertrend_alerts(force=False)
+            broadcast_index_5m_supertrend_alerts(force=False)
         except Exception as e:
-            print(f"[Index 1m Supertrend Error] {e}")
+            print(f"[Index 1m/5m Supertrend Error] {e}")
         time.sleep(30)
 
 
