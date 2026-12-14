@@ -1376,11 +1376,10 @@ def auto_pick_and_buy_top5(mode: str = "fno", force_refresh: bool = True) -> Dic
     with _PAPER_STORE_LOCK:
         store = _load_paper_store()
         existing_bucket = store.get(mode) or _empty_bucket()
-        existing_today = (
-            list(existing_bucket.get("trades", []))
-            if existing_bucket.get("trade_date") == session_date
-            else []
-        )
+        existing_today = [
+            t for t in existing_bucket.get("trades", [])
+            if t.get("trade_date") == session_date or t.get("status") == "OPEN"
+        ]
         existing_syms = {t.get("symbol") for t in existing_today}
         existing_syms.update(
             t.get("symbol") for t in existing_bucket.get("closed_trades", [])
@@ -1625,7 +1624,28 @@ def get_paper_portfolio(mode: str = "fno", auto_create: bool = True) -> Dict[str
                     ):
                         trend_exit_hit = True
 
-            if is_eod_squareoff_window or p_pct <= eff_sl or p_pct >= tgt_pct or spot_sl_hit or trend_exit_hit:
+            # Profit-Reversal Exit: ride strength as long as trend holds; once in profit and 15m Supertrend
+            # turns against the trade (into downtrend for LONG/CE, uptrend for SHORT/PE), exit and lock profit.
+            profit_reversal_hit = False
+            is_in_profit = (p_pct >= 6.0) if mode == "options" else (p_pct >= 0.40)
+            if is_in_profit and not (now_ist.hour == 9 and now_ist.minute < 30):
+                try:
+                    from supertrend_scanner import check_symbol_supertrend_flip
+                    st15 = check_symbol_supertrend_flip(orig.get("symbol", ""), interval="15m", range_str="5d")
+                    if st15:
+                        sig15 = st15.get("signal", "")
+                        is_bear_trade = (orig.get("option_type") == "PE") if mode == "options" else (orig.get("side") == "SHORT")
+                        if (not is_bear_trade and sig15 == "SELL") or (is_bear_trade and sig15 == "BUY"):
+                            profit_reversal_hit = True
+                except Exception:
+                    pass
+
+            # Only EOD-square-off losing/flat F&O/Options trades at 15:20; let strong profitable winners ride!
+            eod_close_needed = is_eod_squareoff_window and (
+                (mode == "options" and p_pct <= 3.0) or (mode == "fno" and p_pct <= 0.30)
+            )
+
+            if eod_close_needed or p_pct <= eff_sl or p_pct >= tgt_pct or spot_sl_hit or trend_exit_hit or profit_reversal_hit:
                 exit_px = float(et.get("current_price") or orig.get("entry_price") or 0.0)
                 orig["status"] = "CLOSED"
                 orig["exit_price"] = round(exit_px, 2)
@@ -1633,6 +1653,8 @@ def get_paper_portfolio(mode: str = "fno", auto_create: bool = True) -> Dict[str
                 orig["realized_pnl"] = float(et.get("pnl") or 0.0)
                 if p_pct >= tgt_pct:
                     orig["exit_reason"] = "AUTO_TARGET"
+                elif profit_reversal_hit:
+                    orig["exit_reason"] = "AUTO_PROFIT_REVERSAL"
                 elif p_pct <= eff_sl:
                     orig["exit_reason"] = exit_tag
                 elif spot_sl_hit:
