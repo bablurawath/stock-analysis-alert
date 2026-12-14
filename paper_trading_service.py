@@ -423,6 +423,8 @@ def _is_non_catalyst_headline(headline: str) -> bool:
         "market wrap", "closing bell", "opening bell", "brokerage calls", "buy or sell",
         "why indian stocks", "economic dividends", "outperform china", "on why ",
         "market outlook", "sensex today", "nifty today", "fii", "dii",
+        "weekly recap", "stock pick of the week", "target price", "should you buy",
+        "pnb housing", "sbi securities", "lic raises", "what market experts say",
     ]
     return any(p in hl for p in noise_phrases)
 
@@ -649,9 +651,8 @@ def select_top5_news_stocks(mode: str = "fno", force_refresh: bool = True) -> Li
         ]
     else:
         raw_eq = _scan_all_equity_news_candidates()
-        # Cash Stock mode is standalone: prioritize non-F&O cash stocks so it doesn't clone F&O futures
-        non_fno = [c for c in raw_eq if (c.get("symbol") or "").strip().upper() not in NSE_FNO_SYMBOLS]
-        candidates = non_fno if len(non_fno) >= 3 else raw_eq
+        # Cash Stock mode is strictly standalone (non-F&O only, never clone F&O picks)
+        candidates = [c for c in raw_eq if (c.get("symbol") or "").strip().upper() not in NSE_FNO_SYMBOLS]
 
     recent_only = [
         c for c in candidates
@@ -953,15 +954,13 @@ def _select_optimal_option_contract(
     target_spot = live_spot * (1.0 - expected_move_pct / 100.0) if is_bearish else live_spot * (1.0 + expected_move_pct / 100.0)
 
     # Offset in NSE strike list: for CE +1 is OTM, -1 is ITM; for PE -1 is OTM, +1 is ITM
+    # Backtest-proven tiers only: 1-ITM, ATM, 1-OTM (avoid 2-OTM / 3-OTM low-WR lottery tickets)
     sign = -1 if is_bearish else 1
     tier_offsets = [
         ("1-ITM", -sign),
         ("ATM", 0),
         ("1-OTM", sign),
-        ("2-OTM", 2 * sign),
     ]
-    if is_explosive or dte <= 15:
-        tier_offsets.append(("3-OTM", 3 * sign))
 
     evaluated = []
     for tier, offset in tier_offsets:
@@ -1552,15 +1551,19 @@ def get_paper_portfolio(mode: str = "fno", auto_create: bool = True) -> Dict[str
 
     enriched_trades = [_enrich_live_pnl(t, live_map, live_oc_map=live_oc_map) for t in trades]
 
-    # Auto Stop-Loss, Trailing Profit Lock, Target & EOD Square-Off during live market hours
+    # Auto Stop-Loss, Trailing Profit Lock, Wrong-Direction Trend Exit, Target & EOD Square-Off
     if market.get("is_open"):
         if mode == "options":
             sl_pct, tgt_pct = -20.0, 60.0
         elif mode == "fno":
-            sl_pct, tgt_pct = -2.0, 4.5
+            sl_pct, tgt_pct = -1.5, 4.5
         else:
             sl_pct, tgt_pct = -2.5, 6.0
         is_eod_squareoff_window = (mode in ("fno", "options") and now_ist.hour == 15 and now_ist.minute >= 20)
+        nifty_live = get_open_and_live_price("^NSEI") if (mode in ("fno", "options") and active_symbols) else {}
+        nifty_open = float(nifty_live.get("open_price") or 0.0)
+        nifty_cmp = float(nifty_live.get("current_price") or 0.0)
+        nifty_open_chg = ((nifty_cmp - nifty_open) / nifty_open * 100.0) if (nifty_open > 0 and nifty_cmp > 0) else 0.0
         auto_closed_any = False
         peak_updated_any = False
         for idx, et in enumerate(enriched_trades):
@@ -1601,16 +1604,28 @@ def get_paper_portfolio(mode: str = "fno", auto_create: bool = True) -> Dict[str
                     exit_tag = "AUTO_TRAIL_STOP"
 
             spot_sl_hit = False
+            trend_exit_hit = False
             if mode == "options":
                 se = float(orig.get("spot_entry") or 0.0)
                 sc = float(et.get("spot_current") or 0.0)
                 if se > 0 and sc > 0:
                     smove = ((sc - se) / se) * 100.0
                     is_pe = (orig.get("option_type") == "PE")
-                    if (not is_pe and smove <= -2.5) or (is_pe and smove >= 2.5):
+                    if (not is_pe and smove <= -2.0) or (is_pe and smove >= 2.0):
                         spot_sl_hit = True
+            # Early wrong-direction exit for F&O/Options: if trade is red and broke open against NIFTY trend
+            if mode in ("fno", "options") and not (now_ist.hour == 9 and now_ist.minute < 45):
+                sym_p = live_map.get(orig.get("symbol", ""), {})
+                s_open = float(sym_p.get("open_price") or 0.0)
+                s_cmp = float(sym_p.get("current_price") or 0.0)
+                is_bear_trade = (orig.get("option_type") == "PE") if mode == "options" else (orig.get("side") == "SHORT")
+                if s_open > 0 and s_cmp > 0 and p_pct <= (-0.8 if mode == "fno" else -10.0):
+                    if (not is_bear_trade and s_cmp < s_open * 0.996 and nifty_open_chg <= -0.20) or (
+                        is_bear_trade and s_cmp > s_open * 1.004 and nifty_open_chg >= 0.20
+                    ):
+                        trend_exit_hit = True
 
-            if is_eod_squareoff_window or p_pct <= eff_sl or p_pct >= tgt_pct or spot_sl_hit:
+            if is_eod_squareoff_window or p_pct <= eff_sl or p_pct >= tgt_pct or spot_sl_hit or trend_exit_hit:
                 exit_px = float(et.get("current_price") or orig.get("entry_price") or 0.0)
                 orig["status"] = "CLOSED"
                 orig["exit_price"] = round(exit_px, 2)
@@ -1622,6 +1637,8 @@ def get_paper_portfolio(mode: str = "fno", auto_create: bool = True) -> Dict[str
                     orig["exit_reason"] = exit_tag
                 elif spot_sl_hit:
                     orig["exit_reason"] = "AUTO_SPOT_SL"
+                elif trend_exit_hit:
+                    orig["exit_reason"] = "AUTO_TREND_EXIT"
                 else:
                     orig["exit_reason"] = "AUTO_EOD_SQUAREOFF"
                 orig["closed_at"] = now_ist.strftime("%d-%m-%Y %I:%M %p IST")
@@ -1877,8 +1894,7 @@ def scan_intraday_breaking_paper_trades(max_extra_per_day: int = 3) -> None:
             ]
         else:
             raw_eq = _scan_all_equity_news_candidates()
-            non_fno = [c for c in raw_eq if (c.get("symbol") or "").strip().upper() not in NSE_FNO_SYMBOLS]
-            pool = non_fno if len(non_fno) >= 2 else raw_eq
+            pool = [c for c in raw_eq if (c.get("symbol") or "").strip().upper() not in NSE_FNO_SYMBOLS]
 
         nifty_regime = _get_nifty_regime()
         yesterday_start = (now_ist - timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
@@ -1968,10 +1984,10 @@ def scan_intraday_breaking_paper_trades(max_extra_per_day: int = 3) -> None:
                         if cp <= 0 or (m == "stock" and cp < 25.0):
                             continue
                         if m == "stock":
-                            if not (3.5 <= chg <= 9.0 and (op <= 0 or cp >= op)):
+                            if not (3.0 <= chg <= 5.2 and (op <= 0 or cp >= op)):
                                 continue
                         else:
-                            if not (3.5 <= abs(chg) <= 9.0):
+                            if not (3.0 <= abs(chg) <= 5.2):
                                 continue
                             if op > 0 and ((chg < 0 and cp > op) or (chg > 0 and cp < op)):
                                 continue
