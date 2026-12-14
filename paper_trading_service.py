@@ -1322,9 +1322,10 @@ def auto_pick_and_buy_top5(mode: str = "fno", force_refresh: bool = True) -> Dic
     with _PAPER_STORE_LOCK:
         store = _load_paper_store()
         existing_bucket = store.get(mode) or _empty_bucket()
-        existing_today: List[Dict[str, Any]] = []
-        if existing_bucket.get("trade_date") == session_date:
-            existing_today = list(existing_bucket.get("trades", []))
+        existing_today: List[Dict[str, Any]] = [
+            t for t in existing_bucket.get("trades", [])
+            if t.get("trade_date") == session_date or t.get("status") == "OPEN"
+        ]
         if len(existing_today) >= 5:
             return get_paper_portfolio(mode=mode, auto_create=False)
 
@@ -1334,9 +1335,10 @@ def auto_pick_and_buy_top5(mode: str = "fno", force_refresh: bool = True) -> Dic
     with _PAPER_STORE_LOCK:
         store = _load_paper_store()
         existing_bucket = store.get(mode) or _empty_bucket()
-        existing_today = []
-        if existing_bucket.get("trade_date") == session_date:
-            existing_today = list(existing_bucket.get("trades", []))
+        existing_today = [
+            t for t in existing_bucket.get("trades", [])
+            if t.get("trade_date") == session_date or t.get("status") == "OPEN"
+        ]
         if len(existing_today) >= 5:
             return get_paper_portfolio(mode=mode, auto_create=False)
 
