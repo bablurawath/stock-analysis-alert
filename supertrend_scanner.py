@@ -102,8 +102,8 @@ def check_symbol_supertrend_flip(
         highs, lows, closes, vols = [], [], [], []
         cmp_override = None
 
-        # Primary: Official NSE candles from Upstox v2 (real-time, zero Yahoo delay)
-        if not is_index and interval in ("1m", "5m", "15m", "30m", "1h", "1d"):
+        # Primary: Official NSE candles from Upstox v2 (for BOTH stocks and NIFTY/BANKNIFTY indices)
+        if interval in ("1m", "5m", "15m", "30m", "1h", "1d"):
             try:
                 from upstox_client import get_upstox_candles
                 days_map = {"1m": 3, "5m": 8, "15m": 12, "30m": 20, "1h": 35, "1d": 120}
@@ -596,22 +596,42 @@ def _analyze_swing_symbol(symbol: str, interval: str = "1h") -> Optional[Dict[st
     range_str = "60d" if interval == "1h" else "2y"
     url = f"https://query1.finance.yahoo.com/v8/finance/chart/{clean_sym}.NS?interval={interval}&range={range_str}"
     try:
-        req = urllib.request.Request(url, headers=YAHOO_HEADERS)
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            payload = json.loads(resp.read().decode())
-        res_list = payload.get("chart", {}).get("result", [])
-        if not res_list:
-            return None
-        res = res_list[0]
-        meta = res.get("meta", {})
-        quote = (res.get("indicators", {}).get("quote", []) or [{}])[0]
         highs, lows, closes, vols = [], [], [], []
-        for h, l, c, v in zip(quote.get("high", []), quote.get("low", []), quote.get("close", []), quote.get("volume", [])):
-            if h is not None and l is not None and c is not None:
-                highs.append(float(h))
-                lows.append(float(l))
-                closes.append(float(c))
-                vols.append(float(v or 0.0))
+        cmp_override = None
+
+        # Primary: Official NSE candles from Upstox v2
+        try:
+            from upstox_client import get_upstox_candles
+            u_days = 65 if interval == "1h" else 420
+            u_bars = get_upstox_candles(symbol.strip().upper(), interval=interval, days=u_days)
+            if len(u_bars) >= 210:
+                highs = [b["h"] for b in u_bars]
+                lows = [b["l"] for b in u_bars]
+                closes = [b["c"] for b in u_bars]
+                vols = [b["v"] for b in u_bars]
+                cmp_override = closes[-1]
+        except Exception:
+            pass
+
+        # Fallback: Yahoo Finance
+        if len(closes) < 210:
+            req = urllib.request.Request(url, headers=YAHOO_HEADERS)
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                payload = json.loads(resp.read().decode())
+            res_list = payload.get("chart", {}).get("result", [])
+            if not res_list:
+                return None
+            res = res_list[0]
+            meta = res.get("meta", {})
+            quote = (res.get("indicators", {}).get("quote", []) or [{}])[0]
+            highs, lows, closes, vols = [], [], [], []
+            for h, l, c, v in zip(quote.get("high", []), quote.get("low", []), quote.get("close", []), quote.get("volume", [])):
+                if h is not None and l is not None and c is not None:
+                    highs.append(float(h))
+                    lows.append(float(l))
+                    closes.append(float(c))
+                    vols.append(float(v or 0.0))
+            cmp_override = meta.get("regularMarketPrice")
 
         if len(closes) < 210:
             return None
@@ -625,7 +645,7 @@ def _analyze_swing_symbol(symbol: str, interval: str = "1h") -> Optional[Dict[st
 
         adx_val = round(float(adx_vals[-1] or 0.0), 1)
         ema200_val = round(float(ema200_vals[-1] or 0.0), 2)
-        cmp = round(float(meta.get("regularMarketPrice") or closes[-1]), 2)
+        cmp = round(float(cmp_override or closes[-1]), 2)
         last_close = round(c_c[-1], 2)
         rsi = calculate_rsi(c_c, period=14)
         avg_vol = sum(v_c[-21:-1]) / max(1, len(v_c[-21:-1])) if len(v_c) > 1 else 1.0

@@ -200,10 +200,24 @@ def _load_nse_instruments(force: bool = False) -> Dict[str, str]:
             return _INSTRUMENTS_CACHE["eq_map"]
 
 
+_INDEX_KEYS = {
+    "NIFTY 50": "NSE_INDEX|Nifty 50",
+    "NIFTY": "NSE_INDEX|Nifty 50",
+    "^NSEI": "NSE_INDEX|Nifty 50",
+    "BANKNIFTY": "NSE_INDEX|Nifty Bank",
+    "NIFTY BANK": "NSE_INDEX|Nifty Bank",
+    "^NSEBANK": "NSE_INDEX|Nifty Bank",
+    "INDIA VIX": "NSE_INDEX|India VIX",
+    "^INDIAVIX": "NSE_INDEX|India VIX",
+}
+
+
 def get_instrument_key(symbol: str) -> str:
     sym = (symbol or "").strip().upper()
     if not sym:
         return ""
+    if sym in _INDEX_KEYS:
+        return _INDEX_KEYS[sym]
     eq_map = _load_nse_instruments()
     return eq_map.get(sym, "")
 
@@ -479,6 +493,26 @@ def get_upstox_candles(symbol: str, interval: str = "5m", days: int = 10) -> Lis
         bars = _resample_nse_candles(bars, 15)
     elif iv == "1h":
         bars = _resample_nse_candles(bars, 60)
+    elif iv == "1d" and not ikey.startswith("NSE_INDEX|"):
+        # Append today's live partial 1D candle during market hours if Upstox EOD day bar isn't finalized yet
+        try:
+            today_d = now_ist.date()
+            if bars[-1]["dt"].date() < today_d and (now_ist.weekday() < 5) and (now_ist.hour * 60 + now_ist.minute >= 9 * 60 + 16):
+                q_map = get_batch_quotes([symbol.upper()])
+                q = q_map.get(symbol.upper()) or {}
+                cp = float(q.get("current_price") or 0.0)
+                if cp > 0:
+                    bars.append({
+                        "dt": now_ist,
+                        "ts": int(now_ist.timestamp()),
+                        "o": float(q.get("open_price") or cp),
+                        "h": float(q.get("high") or cp),
+                        "l": float(q.get("low") or cp),
+                        "c": cp,
+                        "v": float(q.get("volume") or 0.0),
+                    })
+        except Exception:
+            pass
 
     with _CANDLE_CACHE_LOCK:
         _CANDLE_CACHE[ckey] = (now_ts, bars)
