@@ -2736,6 +2736,8 @@
         // 4D2. 5%+ F&O VOLUME MOVER STRADDLE (BUY BOTH ATM CE + PE, 25-30% EXIT)
         // ====================================================================
         function VolStraddleView({ data, loading, onRefresh, onAutoEnter, onChangeTarget, onCloseLeg, onReset }) {
+            const [statusFilter, setStatusFilter] = useState('ALL');
+            const [symFilter, setSymFilter] = useState('ALL');
             const summary = data?.summary || {};
             const straddles = data?.straddles || [];
             const lastScan = data?.last_scan || null;
@@ -2748,11 +2750,16 @@
             };
             const pnlCls = (v) => Number(v || 0) > 0 ? 'text-emerald-400' : Number(v || 0) < 0 ? 'text-rose-400' : 'text-slate-300';
 
-            // Flatten legs for clean Kite-style Positions table
+            const uniqueSyms = Array.from(new Set(straddles.map((s) => s.symbol)));
+            // Flatten legs for clean Kite-style Positions & History table
             const allLegs = [];
             straddles.forEach((st) => {
-                allLegs.push({ st, leg: st.ce_leg });
-                allLegs.push({ st, leg: st.pe_leg });
+                if (symFilter !== 'ALL' && st.symbol !== symFilter) return;
+                [st.ce_leg, st.pe_leg].forEach((leg) => {
+                    if (statusFilter === 'OPEN' && leg.status !== 'OPEN') return;
+                    if (statusFilter === 'CLOSED' && leg.status !== 'CLOSED') return;
+                    allLegs.push({ st, leg });
+                });
             });
 
             return (
@@ -2872,10 +2879,23 @@
                         </div>
                     )}
 
-                    {/* Kite-Style Positions Table (Desktop) + Clean Mobile Cards */}
+                    {/* Kite-Style Positions & History Table */}
                     <div className="bg-[#161a20] border border-[#262c36] rounded-lg overflow-hidden">
-                        <div className="px-4 py-2.5 border-b border-[#262c36] flex items-center justify-between">
-                            <span className="text-xs font-semibold text-white">Positions ({allLegs.length} Legs)</span>
+                        <div className="px-4 py-2.5 border-b border-[#262c36] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                            <span className="text-xs font-semibold text-white">Positions &amp; History ({allLegs.length} Legs)</span>
+                            <div className="flex flex-wrap items-center gap-2 text-xs">
+                                <div className="inline-flex bg-[#111419] border border-[#262c36] rounded p-0.5">
+                                    {[['ALL', 'All'], ['OPEN', 'Open'], ['CLOSED', 'History']].map(([val, lbl]) => (
+                                        <button key={val} type="button" onClick={() => setStatusFilter(val)} className={`px-2.5 py-0.5 rounded font-medium ${statusFilter === val ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'}`}>{lbl}</button>
+                                    ))}
+                                </div>
+                                {uniqueSyms.length > 0 && (
+                                    <select value={symFilter} onChange={(e) => setSymFilter(e.target.value)} className="bg-[#111419] border border-[#262c36] rounded px-2 py-1 text-xs text-slate-200">
+                                        <option value="ALL">All Stocks</option>
+                                        {uniqueSyms.map((s) => <option key={s} value={s}>{s}</option>)}
+                                    </select>
+                                )}
+                            </div>
                         </div>
                         {allLegs.length === 0 ? (
                             <div className="p-8 text-center text-xs text-slate-400">
@@ -2909,7 +2929,7 @@
                                                             <div className="font-semibold text-white">
                                                                 {st.symbol} <span className="text-slate-300 font-normal">{leg.strike} {leg.option_type}</span>
                                                             </div>
-                                                            <div className="text-[11px] text-slate-500">Yest {st.day_chg_pct > 0 ? '+' : ''}{st.day_chg_pct}% • Spot ₹{st.spot_current}</div>
+                                                            <div className="text-[11px] text-slate-500">Yest {st.day_chg_pct > 0 ? '+' : ''}{st.day_chg_pct}% • {isOpen ? `In: ${st.entered_at}` : `Out: ${leg.closed_at || st.entered_at}`}</div>
                                                         </td>
                                                         <td className="px-4 py-2.5 text-right text-slate-300">{leg.qty}</td>
                                                         <td className="px-4 py-2.5 text-right text-slate-300">₹{Number(leg.entry_price || 0).toFixed(2)}</td>
@@ -2979,6 +2999,8 @@
         // 4D3. 5 RANDOM F&O SUPERTREND FLIP CE/PE LAB (MAX 20 TRADES)
         // ====================================================================
         function StFlip20View({ data, loading, onRefresh, onReroll, onChangeInterval, onCloseTrade }) {
+            const [statusFilter, setStatusFilter] = useState('ALL');
+            const [symFilter, setSymFilter] = useState('ALL');
             const symbols = data?.symbols || [];
             const lastStates = data?.last_states || {};
             const summary = data?.summary || {};
@@ -2990,6 +3012,12 @@
                 return `${sign}₹${Math.abs(n).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
             };
             const pnlCls = (v) => Number(v || 0) > 0 ? 'text-emerald-400' : Number(v || 0) < 0 ? 'text-rose-400' : 'text-slate-300';
+            const filteredTrades = trades.filter((t) => {
+                if (symFilter !== 'ALL' && t.symbol !== symFilter) return false;
+                if (statusFilter === 'OPEN' && t.status !== 'OPEN') return false;
+                if (statusFilter === 'CLOSED' && t.status !== 'CLOSED') return false;
+                return true;
+            });
 
             return (
                 <div className="space-y-4 text-slate-200">
@@ -2998,13 +3026,13 @@
                         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
                             <div>
                                 <div className="flex items-center gap-2.5 flex-wrap">
-                                    <h2 className="text-base sm:text-lg font-semibold text-white">Supertrend Flip Lab (5 Random F&amp;O • Max 20 Trades)</h2>
+                                    <h2 className="text-base sm:text-lg font-semibold text-white">Supertrend Flip Lab (Best 5 Trending F&amp;O • Max 20 Trades)</h2>
                                     <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-[#212730] text-slate-300 border border-[#2f3744] tabular-nums">
                                         {summary.total_trades || 0} / {data?.max_trades || 20} Trades
                                     </span>
                                 </div>
                                 <p className="text-xs text-slate-400 mt-1">
-                                    Buys ATM CE on BUY flip, ATM PE on SELL flip, and exits immediately when Supertrend(10,3) reverses direction.
+                                    Auto-picks Best 5 trending F&amp;O stocks (ADX ≥ 22). Buys ATM CE on (Supertrend BUY + Fractal-3 High Break + Dark Green MACD) or ATM PE on (ST SELL + Fractal-3 Low Break + Dark Red MACD), and exits on reversal.
                                 </p>
                             </div>
                             <div className="flex flex-wrap items-center gap-2">
@@ -3023,7 +3051,7 @@
                                     {loading ? 'Checking...' : 'Scan & Refresh'}
                                 </button>
                                 <button type="button" onClick={onReroll} disabled={loading} className="px-3 py-1.5 rounded-md text-xs font-medium bg-[#212730] hover:bg-[#2a313c] text-slate-200 border border-[#2f3744] transition disabled:opacity-50">
-                                    New 5 &amp; Reset
+                                    Refresh Best 5 &amp; Reset
                                 </button>
                             </div>
                         </div>
@@ -3054,26 +3082,38 @@
 
                     {/* 5 Watchlist Stocks Table */}
                     <div className="bg-[#161a20] border border-[#262c36] rounded-lg overflow-hidden">
-                        <div className="px-4 py-2.5 border-b border-[#262c36] text-xs font-semibold text-white">5 Monitored Random F&amp;O Stocks</div>
+                        <div className="px-4 py-2.5 border-b border-[#262c36] text-xs font-semibold text-white">5 Monitored Trending F&amp;O Stocks (High ADX + Volume)</div>
                         <div className="overflow-x-auto">
                             <table className="w-full text-left text-xs">
                                 <thead className="text-[11px] uppercase text-slate-400 bg-[#12151a] border-b border-[#262c36]">
                                     <tr>
                                         <th className="px-4 py-2 font-medium">Symbol</th>
+                                        <th className="px-4 py-2 font-medium text-right">1H ADX / Vol</th>
                                         <th className="px-4 py-2 font-medium text-right">CMP</th>
                                         <th className="px-4 py-2 font-medium text-right">Supertrend</th>
+                                        <th className="px-4 py-2 font-medium text-right">Fractal 3</th>
+                                        <th className="px-4 py-2 font-medium text-right">MACD</th>
                                         <th className="px-4 py-2 font-medium text-right">Signal</th>
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-[#222832] tabular-nums">
                                     {symbols.map((sym) => {
                                         const st = lastStates[sym] || {};
+                                        const meta = (data?.selection_meta || {})[sym] || {};
                                         const isBuy = st.signal === 'BUY';
+                                        const ms = st.macd_state || '';
+                                        const macdBadge = ms === 'DARK_GREEN' ? 'bg-emerald-600/30 text-emerald-300' : ms === 'LIGHT_GREEN' ? 'bg-emerald-500/10 text-emerald-200/70' : ms === 'DARK_RED' ? 'bg-rose-600/30 text-rose-300' : ms === 'LIGHT_RED' ? 'bg-rose-500/10 text-rose-200/70' : 'bg-[#212730] text-slate-400';
+                                        const fracText = st.fractal_bull ? `> ₹${st.fractal_high}` : st.fractal_bear ? `< ₹${st.fractal_low}` : (st.fractal_high ? `₹${st.fractal_low || '—'}–₹${st.fractal_high}` : '—');
                                         return (
                                             <tr key={sym} className="hover:bg-[#1c2129]">
                                                 <td className="px-4 py-2.5 font-semibold text-white">{sym}</td>
+                                                <td className="px-4 py-2.5 text-right text-slate-400">{meta.adx ? `ADX ${meta.adx} • ${meta.vol_ratio}x` : 'Liquid F&O'}</td>
                                                 <td className="px-4 py-2.5 text-right text-slate-200">₹{st.cmp || '—'}</td>
                                                 <td className="px-4 py-2.5 text-right text-slate-400">₹{st.supertrend_level || '—'}</td>
+                                                <td className={`px-4 py-2.5 text-right ${st.fractal_bull ? 'text-emerald-400' : st.fractal_bear ? 'text-rose-400' : 'text-slate-400'}`}>{fracText}</td>
+                                                <td className="px-4 py-2.5 text-right">
+                                                    <span className={`px-2 py-0.5 rounded text-[10px] font-semibold ${macdBadge}`}>{ms ? ms.replace('_', ' ') : '—'}</span>
+                                                </td>
                                                 <td className="px-4 py-2.5 text-right">
                                                     <span className={`px-2 py-0.5 rounded text-[10px] font-semibold ${st.signal ? (isBuy ? 'bg-emerald-500/15 text-emerald-300' : 'bg-rose-500/15 text-rose-300') : 'bg-[#212730] text-slate-400'}`}>
                                                         {st.signal || 'WAIT'}
@@ -3087,10 +3127,26 @@
                         </div>
                     </div>
 
-                    {/* Kite-Style Trades Table */}
+                    {/* Kite-Style Trades & Per-Stock History Table */}
                     <div className="bg-[#161a20] border border-[#262c36] rounded-lg overflow-hidden">
-                        <div className="px-4 py-2.5 border-b border-[#262c36] text-xs font-semibold text-white">Executed Flip Trades ({trades.length})</div>
-                        {trades.length === 0 ? (
+                        <div className="px-4 py-2.5 border-b border-[#262c36] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                            <span className="text-xs font-semibold text-white">Trade History ({filteredTrades.length} of {trades.length})</span>
+                            <div className="flex flex-wrap items-center gap-2 text-xs">
+                                <div className="inline-flex bg-[#111419] border border-[#262c36] rounded p-0.5">
+                                    {[['ALL', 'All'], ['OPEN', 'Open'], ['CLOSED', 'Closed History']].map(([val, lbl]) => (
+                                        <button key={val} type="button" onClick={() => setStatusFilter(val)} className={`px-2.5 py-0.5 rounded font-medium ${statusFilter === val ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'}`}>{lbl}</button>
+                                    ))}
+                                </div>
+                                <select value={symFilter} onChange={(e) => setSymFilter(e.target.value)} className="bg-[#111419] border border-[#262c36] rounded px-2 py-1 text-xs text-slate-200">
+                                    <option value="ALL">All 5 Stocks</option>
+                                    {symbols.map((s) => {
+                                        const cnt = trades.filter((t) => t.symbol === s).length;
+                                        return <option key={s} value={s}>{s} ({cnt})</option>;
+                                    })}
+                                </select>
+                            </div>
+                        </div>
+                        {filteredTrades.length === 0 ? (
                             <div className="p-8 text-center text-xs text-slate-400">
                                 Waiting for the next Supertrend flip across these 5 stocks. Checked automatically every minute during market hours.
                             </div>
@@ -3111,12 +3167,15 @@
                                             </tr>
                                         </thead>
                                         <tbody className="divide-y divide-[#222832] tabular-nums">
-                                            {trades.map((tr) => {
+                                            {filteredTrades.map((tr) => {
                                                 const isOpen = tr.status === 'OPEN';
                                                 return (
                                                     <tr key={tr.id} className="hover:bg-[#1c2129]">
                                                         <td className="px-4 py-2.5 text-slate-400">{tr.trade_no}</td>
-                                                        <td className="px-4 py-2.5 font-semibold text-white">{tr.symbol} <span className="font-normal text-slate-300">{tr.strike} {tr.option_type}</span></td>
+                                                        <td className="px-4 py-2.5">
+                                                            <div className="font-semibold text-white">{tr.symbol} <span className="font-normal text-slate-300">{tr.strike} {tr.option_type}</span></div>
+                                                            <div className="text-[11px] text-slate-500">In: {tr.entered_at}{tr.exited_at ? ` • Out: ${tr.exited_at}` : ''}</div>
+                                                        </td>
                                                         <td className="px-4 py-2.5 text-right text-slate-300">{tr.qty}</td>
                                                         <td className="px-4 py-2.5 text-right text-slate-300">₹{Number(tr.entry_price || 0).toFixed(2)}</td>
                                                         <td className="px-4 py-2.5 text-right text-white font-medium">₹{Number((isOpen ? tr.current_price : tr.exit_price) || 0).toFixed(2)}</td>
@@ -3140,7 +3199,7 @@
                                     </table>
                                 </div>
                                 <div className="md:hidden divide-y divide-[#222832] tabular-nums">
-                                    {trades.map((tr) => {
+                                    {filteredTrades.map((tr) => {
                                         const isOpen = tr.status === 'OPEN';
                                         return (
                                             <div key={`${tr.id}_m`} className="p-3.5 space-y-1.5">
