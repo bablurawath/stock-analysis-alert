@@ -211,7 +211,23 @@ def broadcast_nifty50_supertrend_alerts(force: bool = False, interval: str = "15
     sent_keys = _load_sent_keys()
     fresh = []
     for b in breakouts:
-        dkey = f"ST_{today_iso}_{b['symbol']}_{b['signal']}_{interval}"
+        # For 15m stock alerts, require full 1D 20/50/200 EMA trend alignment (skip counter-trend traps)
+        if interval == "15m" and not b.get("is_index"):
+            try:
+                from technicals import get_stock_technicals
+                t1d = get_stock_technicals(b["symbol"]) or {}
+                c1d = float(t1d.get("current_price") or b.get("cmp") or 0.0)
+                e20 = float(t1d.get("ema20") or 0.0)
+                e50 = float(t1d.get("ema50") or 0.0)
+                e200 = float(t1d.get("ema200") or 0.0)
+                if e20 > 0 and e50 > 0 and e200 > 0:
+                    if b["signal"] == "BUY" and not (c1d > e20 and c1d > e50 and c1d > e200):
+                        continue
+                    if b["signal"] == "SELL" and not (c1d < e20 and c1d < e50 and c1d < e200):
+                        continue
+            except Exception:
+                pass
+        dkey = f"ST_{today_iso}_{b['symbol']}_{b['signal']}_{iv}" if False else f"ST_{today_iso}_{b['symbol']}_{b['signal']}_{interval}"
         if dkey not in sent_keys:
             fresh.append((dkey, b))
 
@@ -823,6 +839,21 @@ def broadcast_cash_supertrend_alerts(force: bool = False, interval: str = "15m")
     sent_keys = _load_sent_keys()
     fresh = []
     for b in breakouts:
+        # Require full 1D 20/50/200 EMA alignment so counter-trend bounces (e.g. below all EMAs) are filtered out
+        try:
+            from technicals import get_stock_technicals
+            t1d = get_stock_technicals(b["symbol"]) or {}
+            c1d = float(t1d.get("current_price") or b.get("cmp") or 0.0)
+            e20 = float(t1d.get("ema20") or 0.0)
+            e50 = float(t1d.get("ema50") or 0.0)
+            e200 = float(t1d.get("ema200") or 0.0)
+            if e20 > 0 and e50 > 0 and e200 > 0:
+                if b["signal"] == "BUY" and not (c1d > e20 and c1d > e50 and c1d > e200):
+                    continue
+                if b["signal"] == "SELL" and not (c1d < e20 and c1d < e50 and c1d < e200):
+                    continue
+        except Exception:
+            pass
         dkey = f"ST_CASH_{today_iso}_{b['symbol']}_{b['signal']}_{iv}"
         if dkey not in sent_keys:
             fresh.append((dkey, b))
