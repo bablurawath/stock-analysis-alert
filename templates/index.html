@@ -129,7 +129,7 @@
         // ====================================================================
         // 1. NAVBAR COMPONENT
         // ====================================================================
-        function Navbar({ activeFilter, onSelectFnoPaper, onSelectOptionsPaper, onSelectStockPaper, onSelectSwingSupertrend, onSelectSectorPulse }) {
+        function Navbar({ activeFilter, onSelectFnoPaper, onSelectOptionsPaper, onSelectStockPaper, onSelectVolStraddle, onSelectStFlip20, onSelectSwingSupertrend, onSelectSectorPulse }) {
             const [showAdminModal, setShowAdminModal] = useState(false);
             const [adminKey, setAdminKey] = useState('');
             const [adminError, setAdminError] = useState('');
@@ -187,7 +187,7 @@
                                     </span>
                                 </div>
                             </div>
-                            <div className="flex items-center space-x-1.5 sm:space-x-2 flex-shrink-0">
+                            <div className="flex items-center space-x-1.5 sm:space-x-2 overflow-x-auto no-scrollbar py-1">
                                 <button
                                     type="button"
                                     onClick={onSelectFnoPaper}
@@ -214,6 +214,24 @@
                                     <i className="fa-solid fa-wallet text-xs"></i>
                                     <span className="hidden sm:inline">Stock Paper Trading</span>
                                     <span className="sm:hidden">Stock Paper</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={onSelectVolStraddle}
+                                    className={`inline-flex items-center space-x-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-bold border transition duration-200 whitespace-nowrap ${activeFilter === 'VOL_STRADDLE' ? 'bg-gradient-to-r from-rose-600 to-amber-500 text-white border-rose-400 shadow-lg shadow-rose-500/25' : 'bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 hover:text-white border-rose-500/30'}`}
+                                    title="Top 5 F&O >=5% Volume Movers: Dual CE + PE Straddle (25-30% Exit)">
+                                    <i className="fa-solid fa-arrows-split-up-and-left text-xs"></i>
+                                    <span className="hidden sm:inline">5%+ Vol Straddle</span>
+                                    <span className="sm:hidden">Straddle 5%+</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={onSelectStFlip20}
+                                    className={`inline-flex items-center space-x-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-bold border transition duration-200 whitespace-nowrap ${activeFilter === 'ST_FLIP_20' ? 'bg-gradient-to-r from-sky-600 to-cyan-500 text-white border-sky-400 shadow-lg shadow-sky-500/25' : 'bg-sky-500/10 hover:bg-sky-500/20 text-sky-300 hover:text-white border-sky-500/30'}`}
+                                    title="5 Random F&O Supertrend Flip CE/PE Lab (Max 20 Trades)">
+                                    <i className="fa-solid fa-shuffle text-xs"></i>
+                                    <span className="hidden sm:inline">ST Flip 20</span>
+                                    <span className="sm:hidden">ST 20</span>
                                 </button>
                                 <button
                                     type="button"
@@ -2715,6 +2733,441 @@
         }
 
         // ====================================================================
+        // 4D2. 5%+ F&O VOLUME MOVER STRADDLE (BUY BOTH ATM CE + PE, 25-30% EXIT)
+        // ====================================================================
+        function VolStraddleView({ data, loading, onRefresh, onAutoEnter, onChangeTarget, onCloseLeg, onReset }) {
+            const summary = data?.summary || {};
+            const straddles = data?.straddles || [];
+            const lastScan = data?.last_scan || null;
+            const top5 = lastScan?.top5 || [];
+            const targetPct = Number(data?.target_pct || 28);
+            const fmtINR = (v) => {
+                const n = Number(v || 0);
+                const sign = n > 0 ? '+' : n < 0 ? '-' : '';
+                return `${sign}₹${Math.abs(n).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+            };
+            const pnlCls = (v) => Number(v || 0) > 0 ? 'text-emerald-400' : Number(v || 0) < 0 ? 'text-rose-400' : 'text-slate-300';
+
+            // Flatten legs for clean Kite-style Positions table
+            const allLegs = [];
+            straddles.forEach((st) => {
+                allLegs.push({ st, leg: st.ce_leg });
+                allLegs.push({ st, leg: st.pe_leg });
+            });
+
+            return (
+                <div className="space-y-4 text-slate-200">
+                    {/* Kite-Style Top Bar */}
+                    <div className="bg-[#161a20] border border-[#262c36] rounded-lg p-4">
+                        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+                            <div>
+                                <div className="flex items-center gap-2.5 flex-wrap">
+                                    <h2 className="text-base sm:text-lg font-semibold text-white">Day-2 Straddle (Yesterday ≥5% F&amp;O Movers)</h2>
+                                    <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-[#212730] text-slate-300 border border-[#2f3744]">
+                                        09:20 Auto • ATM CE + PE • +{targetPct}% Exit
+                                    </span>
+                                </div>
+                                <p className="text-xs text-slate-400 mt-1">
+                                    Selects Yesterday’s Top 5 high-volume F&amp;O movers (≥5%), buys ATM CE &amp; PE at 09:20 AM, and exits winning leg at +{targetPct}%.
+                                </p>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                                <div className="inline-flex items-center bg-[#111419] border border-[#262c36] rounded-md p-0.5 text-xs">
+                                    <span className="text-slate-400 px-2">Target</span>
+                                    {[25, 28, 30].map((pct) => (
+                                        <button
+                                            key={pct}
+                                            type="button"
+                                            onClick={() => onChangeTarget(pct)}
+                                            className={`px-2.5 py-1 rounded font-medium transition ${Math.round(targetPct) === pct ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'}`}>
+                                            {pct}%
+                                        </button>
+                                    ))}
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={onAutoEnter}
+                                    disabled={loading}
+                                    className="px-3 py-1.5 rounded-md text-xs font-medium bg-blue-600 hover:bg-blue-500 text-white transition disabled:opacity-50">
+                                    {loading ? 'Scanning...' : 'Scan & Buy Top 5'}
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={onRefresh}
+                                    disabled={loading}
+                                    className="px-3 py-1.5 rounded-md text-xs font-medium bg-[#212730] hover:bg-[#2a313c] text-slate-200 border border-[#2f3744] transition disabled:opacity-50">
+                                    Refresh
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={onReset}
+                                    disabled={loading}
+                                    className="px-3 py-1.5 rounded-md text-xs font-medium bg-transparent hover:bg-rose-500/10 text-slate-400 hover:text-rose-300 border border-[#2f3744] transition disabled:opacity-50">
+                                    Reset
+                                </button>
+                            </div>
+                        </div>
+
+                        {/* Kite-Style Summary Strip */}
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-4 mt-4 border-t border-[#262c36]">
+                            <div>
+                                <div className="text-[11px] uppercase tracking-wider text-slate-400">Total P&amp;L</div>
+                                <div className={`text-lg sm:text-xl font-semibold tabular-nums mt-0.5 ${pnlCls(summary.total_pnl)}`}>
+                                    {fmtINR(summary.total_pnl)}
+                                    <span className="text-xs ml-1.5 font-normal">({Number(summary.total_pnl_pct || 0) > 0 ? '+' : ''}{Number(summary.total_pnl_pct || 0).toFixed(2)}%)</span>
+                                </div>
+                            </div>
+                            <div>
+                                <div className="text-[11px] uppercase tracking-wider text-slate-400">Invested</div>
+                                <div className="text-lg sm:text-xl font-semibold tabular-nums text-white mt-0.5">
+                                    ₹{Number(summary.total_invested || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+                                </div>
+                            </div>
+                            <div>
+                                <div className="text-[11px] uppercase tracking-wider text-slate-400">Straddles</div>
+                                <div className="text-lg sm:text-xl font-semibold tabular-nums text-white mt-0.5">
+                                    {summary.open_count || 0} <span className="text-xs font-normal text-slate-400">Open • {summary.partial_count || 0} Partial • {summary.closed_count || 0} Closed</span>
+                                </div>
+                            </div>
+                            <div>
+                                <div className="text-[11px] uppercase tracking-wider text-slate-400">Win Rate (CE / PE)</div>
+                                <div className="text-lg sm:text-xl font-semibold tabular-nums text-white mt-0.5">
+                                    {Number(summary.win_rate || 0).toFixed(1)}% <span className="text-xs font-normal text-slate-400">({summary.ce_wins || 0} CE / {summary.pe_wins || 0} PE)</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Yesterday Top 5 Watchlist Table */}
+                    {top5.length > 0 && (
+                        <div className="bg-[#161a20] border border-[#262c36] rounded-lg overflow-hidden">
+                            <div className="px-4 py-2.5 border-b border-[#262c36] flex items-center justify-between text-xs">
+                                <span className="font-semibold text-white">Yesterday Top 5 F&amp;O Movers (≥5%)</span>
+                                <span className="text-slate-400">{lastScan?.scanned_at}</span>
+                            </div>
+                            <div className="overflow-x-auto">
+                                <table className="w-full text-left text-xs">
+                                    <thead className="text-[11px] uppercase text-slate-400 bg-[#12151a] border-b border-[#262c36]">
+                                        <tr>
+                                            <th className="px-4 py-2 font-medium">Symbol</th>
+                                            <th className="px-4 py-2 font-medium text-right">Yest Move</th>
+                                            <th className="px-4 py-2 font-medium text-right">Yest Vol</th>
+                                            <th className="px-4 py-2 font-medium text-right">Spot CMP</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-[#222832] tabular-nums">
+                                        {top5.map((m) => (
+                                            <tr key={m.symbol} className="hover:bg-[#1c2129]">
+                                                <td className="px-4 py-2.5 font-semibold text-white">{m.symbol}</td>
+                                                <td className={`px-4 py-2.5 text-right font-medium ${m.day_chg_pct >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                                    {m.day_chg_pct > 0 ? '+' : ''}{m.day_chg_pct}%
+                                                </td>
+                                                <td className="px-4 py-2.5 text-right text-slate-300">{m.vol_ratio}x</td>
+                                                <td className="px-4 py-2.5 text-right text-slate-200">₹{m.current_price}</td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* Kite-Style Positions Table (Desktop) + Clean Mobile Cards */}
+                    <div className="bg-[#161a20] border border-[#262c36] rounded-lg overflow-hidden">
+                        <div className="px-4 py-2.5 border-b border-[#262c36] flex items-center justify-between">
+                            <span className="text-xs font-semibold text-white">Positions ({allLegs.length} Legs)</span>
+                        </div>
+                        {allLegs.length === 0 ? (
+                            <div className="p-8 text-center text-xs text-slate-400">
+                                No straddle positions yet. Click <strong className="text-white">Scan &amp; Buy Top 5</strong> or wait for 09:20 AM auto-entry.
+                            </div>
+                        ) : (
+                            <>
+                                {/* Desktop Table */}
+                                <div className="hidden md:block overflow-x-auto">
+                                    <table className="w-full text-left text-xs">
+                                        <thead className="text-[11px] uppercase text-slate-400 bg-[#12151a] border-b border-[#262c36]">
+                                            <tr>
+                                                <th className="px-4 py-2.5 font-medium">Instrument</th>
+                                                <th className="px-4 py-2.5 font-medium text-right">Qty</th>
+                                                <th className="px-4 py-2.5 font-medium text-right">Avg</th>
+                                                <th className="px-4 py-2.5 font-medium text-right">LTP / Exit</th>
+                                                <th className="px-4 py-2.5 font-medium text-right">P&amp;L</th>
+                                                <th className="px-4 py-2.5 font-medium text-right">Chg %</th>
+                                                <th className="px-4 py-2.5 font-medium">Status</th>
+                                                <th className="px-4 py-2.5 font-medium text-right">Action</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody className="divide-y divide-[#222832] tabular-nums">
+                                            {allLegs.map(({ st, leg }) => {
+                                                const isOpen = leg.status === 'OPEN';
+                                                const lPnl = Number(leg.pnl || 0);
+                                                const lPct = Number(leg.pnl_pct || 0);
+                                                return (
+                                                    <tr key={`${st.id}_${leg.option_type}`} className="hover:bg-[#1c2129]">
+                                                        <td className="px-4 py-2.5">
+                                                            <div className="font-semibold text-white">
+                                                                {st.symbol} <span className="text-slate-300 font-normal">{leg.strike} {leg.option_type}</span>
+                                                            </div>
+                                                            <div className="text-[11px] text-slate-500">Yest {st.day_chg_pct > 0 ? '+' : ''}{st.day_chg_pct}% • Spot ₹{st.spot_current}</div>
+                                                        </td>
+                                                        <td className="px-4 py-2.5 text-right text-slate-300">{leg.qty}</td>
+                                                        <td className="px-4 py-2.5 text-right text-slate-300">₹{Number(leg.entry_price || 0).toFixed(2)}</td>
+                                                        <td className="px-4 py-2.5 text-right text-white font-medium">₹{Number((isOpen ? leg.current_price : leg.exit_price) || 0).toFixed(2)}</td>
+                                                        <td className={`px-4 py-2.5 text-right font-semibold ${pnlCls(lPnl)}`}>{fmtINR(lPnl)}</td>
+                                                        <td className={`px-4 py-2.5 text-right font-medium ${pnlCls(lPct)}`}>{lPct > 0 ? '+' : ''}{lPct.toFixed(2)}%</td>
+                                                        <td className="px-4 py-2.5">
+                                                            <span className={`px-2 py-0.5 rounded text-[10px] font-medium ${isOpen ? 'bg-blue-500/15 text-blue-300' : lPnl >= 0 ? 'bg-emerald-500/15 text-emerald-300' : 'bg-rose-500/15 text-rose-300'}`}>
+                                                                {isOpen ? 'OPEN' : (leg.exit_reason || 'CLOSED')}
+                                                            </span>
+                                                        </td>
+                                                        <td className="px-4 py-2.5 text-right">
+                                                            {isOpen ? (
+                                                                <button type="button" onClick={() => onCloseLeg(st.id, leg.option_type)} className="px-2.5 py-1 rounded text-[11px] font-medium bg-[#212730] hover:bg-rose-600 text-slate-200 hover:text-white border border-[#2f3744] transition">
+                                                                    Exit
+                                                                </button>
+                                                            ) : (
+                                                                <span className="text-[11px] text-slate-500">—</span>
+                                                            )}
+                                                        </td>
+                                                    </tr>
+                                                );
+                                            })}
+                                        </tbody>
+                                    </table>
+                                </div>
+                                {/* Mobile Rows */}
+                                <div className="md:hidden divide-y divide-[#222832]">
+                                    {allLegs.map(({ st, leg }) => {
+                                        const isOpen = leg.status === 'OPEN';
+                                        const lPnl = Number(leg.pnl || 0);
+                                        const lPct = Number(leg.pnl_pct || 0);
+                                        return (
+                                            <div key={`${st.id}_${leg.option_type}_m`} className="p-3.5 space-y-2 tabular-nums">
+                                                <div className="flex items-center justify-between gap-2">
+                                                    <div>
+                                                        <div className="text-sm font-semibold text-white">{st.symbol} {leg.strike} {leg.option_type}</div>
+                                                        <div className="text-[11px] text-slate-400">Qty {leg.qty} • Avg ₹{Number(leg.entry_price || 0).toFixed(2)} → ₹{Number((isOpen ? leg.current_price : leg.exit_price) || 0).toFixed(2)}</div>
+                                                    </div>
+                                                    <div className="text-right">
+                                                        <div className={`text-sm font-semibold ${pnlCls(lPnl)}`}>{fmtINR(lPnl)}</div>
+                                                        <div className={`text-xs ${pnlCls(lPct)}`}>{lPct > 0 ? '+' : ''}{lPct.toFixed(2)}%</div>
+                                                    </div>
+                                                </div>
+                                                <div className="flex items-center justify-between pt-1">
+                                                    <span className={`px-2 py-0.5 rounded text-[10px] font-medium ${isOpen ? 'bg-blue-500/15 text-blue-300' : 'bg-[#212730] text-slate-300'}`}>
+                                                        {isOpen ? 'OPEN' : (leg.exit_reason || 'CLOSED')}
+                                                    </span>
+                                                    {isOpen && (
+                                                        <button type="button" onClick={() => onCloseLeg(st.id, leg.option_type)} className="px-2.5 py-1 rounded text-[11px] font-medium bg-[#212730] text-slate-200 border border-[#2f3744]">
+                                                            Exit {leg.option_type}
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            </>
+                        )}
+                    </div>
+                </div>
+            );
+        }
+
+        // ====================================================================
+        // 4D3. 5 RANDOM F&O SUPERTREND FLIP CE/PE LAB (MAX 20 TRADES)
+        // ====================================================================
+        function StFlip20View({ data, loading, onRefresh, onReroll, onChangeInterval, onCloseTrade }) {
+            const symbols = data?.symbols || [];
+            const lastStates = data?.last_states || {};
+            const summary = data?.summary || {};
+            const trades = data?.trades || [];
+            const iv = data?.interval || '15m';
+            const fmtINR = (v) => {
+                const n = Number(v || 0);
+                const sign = n > 0 ? '+' : n < 0 ? '-' : '';
+                return `${sign}₹${Math.abs(n).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+            };
+            const pnlCls = (v) => Number(v || 0) > 0 ? 'text-emerald-400' : Number(v || 0) < 0 ? 'text-rose-400' : 'text-slate-300';
+
+            return (
+                <div className="space-y-4 text-slate-200">
+                    {/* Kite-Style Header + Summary */}
+                    <div className="bg-[#161a20] border border-[#262c36] rounded-lg p-4">
+                        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+                            <div>
+                                <div className="flex items-center gap-2.5 flex-wrap">
+                                    <h2 className="text-base sm:text-lg font-semibold text-white">Supertrend Flip Lab (5 Random F&amp;O • Max 20 Trades)</h2>
+                                    <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-[#212730] text-slate-300 border border-[#2f3744] tabular-nums">
+                                        {summary.total_trades || 0} / {data?.max_trades || 20} Trades
+                                    </span>
+                                </div>
+                                <p className="text-xs text-slate-400 mt-1">
+                                    Buys ATM CE on BUY flip, ATM PE on SELL flip, and exits immediately when Supertrend(10,3) reverses direction.
+                                </p>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                                <div className="inline-flex items-center bg-[#111419] border border-[#262c36] rounded-md p-0.5 text-xs">
+                                    {['5m', '15m', '1h'].map((tf) => (
+                                        <button
+                                            key={tf}
+                                            type="button"
+                                            onClick={() => onChangeInterval(tf)}
+                                            className={`px-2.5 py-1 rounded font-medium uppercase transition ${iv === tf ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'}`}>
+                                            {tf}
+                                        </button>
+                                    ))}
+                                </div>
+                                <button type="button" onClick={onRefresh} disabled={loading} className="px-3 py-1.5 rounded-md text-xs font-medium bg-blue-600 hover:bg-blue-500 text-white transition disabled:opacity-50">
+                                    {loading ? 'Checking...' : 'Scan & Refresh'}
+                                </button>
+                                <button type="button" onClick={onReroll} disabled={loading} className="px-3 py-1.5 rounded-md text-xs font-medium bg-[#212730] hover:bg-[#2a313c] text-slate-200 border border-[#2f3744] transition disabled:opacity-50">
+                                    New 5 &amp; Reset
+                                </button>
+                            </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-4 mt-4 border-t border-[#262c36] tabular-nums">
+                            <div>
+                                <div className="text-[11px] uppercase tracking-wider text-slate-400">Net P&amp;L</div>
+                                <div className={`text-lg sm:text-xl font-semibold mt-0.5 ${pnlCls(summary.total_pnl)}`}>{fmtINR(summary.total_pnl)}</div>
+                            </div>
+                            <div>
+                                <div className="text-[11px] uppercase tracking-wider text-slate-400">Trades</div>
+                                <div className="text-lg sm:text-xl font-semibold text-white mt-0.5">
+                                    {summary.total_trades || 0} / 20 <span className="text-xs font-normal text-slate-400">({summary.open_count || 0} Open)</span>
+                                </div>
+                            </div>
+                            <div>
+                                <div className="text-[11px] uppercase tracking-wider text-slate-400">Win Rate</div>
+                                <div className="text-lg sm:text-xl font-semibold text-white mt-0.5">
+                                    {Number(summary.win_rate || 0).toFixed(1)}% <span className="text-xs font-normal text-slate-400">({summary.wins || 0}W / {summary.losses || 0}L)</span>
+                                </div>
+                            </div>
+                            <div>
+                                <div className="text-[11px] uppercase tracking-wider text-slate-400">Timeframe</div>
+                                <div className="text-lg sm:text-xl font-semibold text-white uppercase mt-0.5">{iv} <span className="text-xs font-normal text-slate-400">ST(10,3)</span></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* 5 Watchlist Stocks Table */}
+                    <div className="bg-[#161a20] border border-[#262c36] rounded-lg overflow-hidden">
+                        <div className="px-4 py-2.5 border-b border-[#262c36] text-xs font-semibold text-white">5 Monitored Random F&amp;O Stocks</div>
+                        <div className="overflow-x-auto">
+                            <table className="w-full text-left text-xs">
+                                <thead className="text-[11px] uppercase text-slate-400 bg-[#12151a] border-b border-[#262c36]">
+                                    <tr>
+                                        <th className="px-4 py-2 font-medium">Symbol</th>
+                                        <th className="px-4 py-2 font-medium text-right">CMP</th>
+                                        <th className="px-4 py-2 font-medium text-right">Supertrend</th>
+                                        <th className="px-4 py-2 font-medium text-right">Signal</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-[#222832] tabular-nums">
+                                    {symbols.map((sym) => {
+                                        const st = lastStates[sym] || {};
+                                        const isBuy = st.signal === 'BUY';
+                                        return (
+                                            <tr key={sym} className="hover:bg-[#1c2129]">
+                                                <td className="px-4 py-2.5 font-semibold text-white">{sym}</td>
+                                                <td className="px-4 py-2.5 text-right text-slate-200">₹{st.cmp || '—'}</td>
+                                                <td className="px-4 py-2.5 text-right text-slate-400">₹{st.supertrend_level || '—'}</td>
+                                                <td className="px-4 py-2.5 text-right">
+                                                    <span className={`px-2 py-0.5 rounded text-[10px] font-semibold ${st.signal ? (isBuy ? 'bg-emerald-500/15 text-emerald-300' : 'bg-rose-500/15 text-rose-300') : 'bg-[#212730] text-slate-400'}`}>
+                                                        {st.signal || 'WAIT'}
+                                                    </span>
+                                                </td>
+                                            </tr>
+                                        );
+                                    })}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    {/* Kite-Style Trades Table */}
+                    <div className="bg-[#161a20] border border-[#262c36] rounded-lg overflow-hidden">
+                        <div className="px-4 py-2.5 border-b border-[#262c36] text-xs font-semibold text-white">Executed Flip Trades ({trades.length})</div>
+                        {trades.length === 0 ? (
+                            <div className="p-8 text-center text-xs text-slate-400">
+                                Waiting for the next Supertrend flip across these 5 stocks. Checked automatically every minute during market hours.
+                            </div>
+                        ) : (
+                            <>
+                                <div className="hidden md:block overflow-x-auto">
+                                    <table className="w-full text-left text-xs">
+                                        <thead className="text-[11px] uppercase text-slate-400 bg-[#12151a] border-b border-[#262c36]">
+                                            <tr>
+                                                <th className="px-4 py-2.5 font-medium">#</th>
+                                                <th className="px-4 py-2.5 font-medium">Instrument</th>
+                                                <th className="px-4 py-2.5 font-medium text-right">Qty</th>
+                                                <th className="px-4 py-2.5 font-medium text-right">Entry</th>
+                                                <th className="px-4 py-2.5 font-medium text-right">LTP / Exit</th>
+                                                <th className="px-4 py-2.5 font-medium text-right">P&amp;L</th>
+                                                <th className="px-4 py-2.5 font-medium">Status</th>
+                                                <th className="px-4 py-2.5 font-medium text-right">Action</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody className="divide-y divide-[#222832] tabular-nums">
+                                            {trades.map((tr) => {
+                                                const isOpen = tr.status === 'OPEN';
+                                                return (
+                                                    <tr key={tr.id} className="hover:bg-[#1c2129]">
+                                                        <td className="px-4 py-2.5 text-slate-400">{tr.trade_no}</td>
+                                                        <td className="px-4 py-2.5 font-semibold text-white">{tr.symbol} <span className="font-normal text-slate-300">{tr.strike} {tr.option_type}</span></td>
+                                                        <td className="px-4 py-2.5 text-right text-slate-300">{tr.qty}</td>
+                                                        <td className="px-4 py-2.5 text-right text-slate-300">₹{Number(tr.entry_price || 0).toFixed(2)}</td>
+                                                        <td className="px-4 py-2.5 text-right text-white font-medium">₹{Number((isOpen ? tr.current_price : tr.exit_price) || 0).toFixed(2)}</td>
+                                                        <td className={`px-4 py-2.5 text-right font-semibold ${pnlCls(tr.pnl)}`}>
+                                                            {fmtINR(tr.pnl)} <span className="font-normal text-[11px]">({Number(tr.pnl_pct || 0) > 0 ? '+' : ''}{Number(tr.pnl_pct || 0).toFixed(2)}%)</span>
+                                                        </td>
+                                                        <td className="px-4 py-2.5">
+                                                            <span className={`px-2 py-0.5 rounded text-[10px] font-medium ${isOpen ? 'bg-blue-500/15 text-blue-300' : 'bg-[#212730] text-slate-300'}`}>
+                                                                {isOpen ? 'OPEN' : (tr.exit_reason || 'CLOSED')}
+                                                            </span>
+                                                        </td>
+                                                        <td className="px-4 py-2.5 text-right">
+                                                            {isOpen ? (
+                                                                <button type="button" onClick={() => onCloseTrade(tr.id)} className="px-2.5 py-1 rounded text-[11px] font-medium bg-[#212730] hover:bg-rose-600 text-slate-200 hover:text-white border border-[#2f3744] transition">Exit</button>
+                                                            ) : <span className="text-[11px] text-slate-500">—</span>}
+                                                        </td>
+                                                    </tr>
+                                                );
+                                            })}
+                                        </tbody>
+                                    </table>
+                                </div>
+                                <div className="md:hidden divide-y divide-[#222832] tabular-nums">
+                                    {trades.map((tr) => {
+                                        const isOpen = tr.status === 'OPEN';
+                                        return (
+                                            <div key={`${tr.id}_m`} className="p-3.5 space-y-1.5">
+                                                <div className="flex items-center justify-between">
+                                                    <div className="text-sm font-semibold text-white">#{tr.trade_no} {tr.symbol} {tr.strike} {tr.option_type}</div>
+                                                    <div className={`text-sm font-semibold ${pnlCls(tr.pnl)}`}>{fmtINR(tr.pnl)}</div>
+                                                </div>
+                                                <div className="flex items-center justify-between text-[11px] text-slate-400">
+                                                    <span>Qty {tr.qty} • ₹{Number(tr.entry_price || 0).toFixed(2)} → ₹{Number((isOpen ? tr.current_price : tr.exit_price) || 0).toFixed(2)}</span>
+                                                    <span className={pnlCls(tr.pnl_pct)}>{Number(tr.pnl_pct || 0) > 0 ? '+' : ''}{Number(tr.pnl_pct || 0).toFixed(2)}%</span>
+                                                </div>
+                                                <div className="flex items-center justify-between pt-1">
+                                                    <span className="px-2 py-0.5 rounded text-[10px] bg-[#212730] text-slate-300">{isOpen ? 'OPEN' : (tr.exit_reason || 'CLOSED')}</span>
+                                                    {isOpen && <button type="button" onClick={() => onCloseTrade(tr.id)} className="px-2.5 py-1 rounded text-[11px] bg-[#212730] text-slate-200 border border-[#2f3744]">Exit</button>}
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            </>
+                        )}
+                    </div>
+                </div>
+            );
+        }
+
+        // ====================================================================
         // 4E. 218 F&O CASH SWING SUPERTREND (1H & 1D + ADX>25 + 200 EMA)
         // ====================================================================
         function SectorPulseView({ data, loading, onRefresh }) {
@@ -4017,6 +4470,10 @@
             const [optionsPaperPortfolio, setOptionsPaperPortfolio] = useState(null);
             const [stockPaperPortfolio, setStockPaperPortfolio] = useState(null);
             const [loadingPaper, setLoadingPaper] = useState(false);
+            const [volStraddleData, setVolStraddleData] = useState(null);
+            const [loadingVolStraddle, setLoadingVolStraddle] = useState(false);
+            const [stFlip20Data, setStFlip20Data] = useState(null);
+            const [loadingStFlip20, setLoadingStFlip20] = useState(false);
             const [swingData, setSwingData] = useState(null);
             const [swingInterval, setSwingInterval] = useState('1h');
             const [swingUniverse, setSwingUniverse] = useState('all');
@@ -4024,6 +4481,109 @@
             const [broadcastingSwing, setBroadcastingSwing] = useState(false);
             const [sectorData, setSectorData] = useState(null);
             const [loadingSector, setLoadingSector] = useState(false);
+
+            const fetchVolStraddle = async (silent = false) => {
+                if (!silent) setLoadingVolStraddle(true);
+                try {
+                    const res = await fetch('/api/vol-straddle');
+                    const json = await res.json();
+                    setVolStraddleData(json);
+                } catch (e) {
+                    console.error('Error loading vol straddle:', e);
+                } finally {
+                    if (!silent) setLoadingVolStraddle(false);
+                }
+            };
+
+            const handleAutoEnterVolStraddle = async () => {
+                setLoadingVolStraddle(true);
+                try {
+                    const res = await fetch('/api/vol-straddle/auto-enter', { method: 'POST' });
+                    const json = await res.json();
+                    if (json.portfolio) setVolStraddleData(json.portfolio);
+                    else await fetchVolStraddle(true);
+                } catch (e) {
+                    alert('Error scanning 5%+ F&O movers: ' + e);
+                } finally {
+                    setLoadingVolStraddle(false);
+                }
+            };
+
+            const handleChangeVolStraddleTarget = async (pct) => {
+                setLoadingVolStraddle(true);
+                try {
+                    const res = await fetch(`/api/vol-straddle/target?target_pct=${pct}`, { method: 'POST' });
+                    const json = await res.json();
+                    if (json.portfolio) setVolStraddleData(json.portfolio);
+                } catch (e) {
+                    console.error(e);
+                } finally {
+                    setLoadingVolStraddle(false);
+                }
+            };
+
+            const handleCloseVolStraddleLeg = async (id, leg = 'BOTH') => {
+                setLoadingVolStraddle(true);
+                try {
+                    const res = await fetch(`/api/vol-straddle/close/${id}?leg=${leg}`, { method: 'POST' });
+                    const json = await res.json();
+                    if (json.portfolio) setVolStraddleData(json.portfolio);
+                } catch (e) {
+                    console.error(e);
+                } finally {
+                    setLoadingVolStraddle(false);
+                }
+            };
+
+            const handleResetVolStraddle = async () => {
+                setLoadingVolStraddle(true);
+                try {
+                    const res = await fetch('/api/vol-straddle/reset', { method: 'POST' });
+                    const json = await res.json();
+                    if (json.portfolio) setVolStraddleData(json.portfolio);
+                } catch (e) {
+                    console.error(e);
+                } finally {
+                    setLoadingVolStraddle(false);
+                }
+            };
+
+            const fetchStFlip20 = async (silent = false) => {
+                if (!silent) setLoadingStFlip20(true);
+                try {
+                    const res = await fetch('/api/st-flip-20');
+                    const json = await res.json();
+                    setStFlip20Data(json);
+                } catch (e) {
+                    console.error('Error loading ST Flip 20:', e);
+                } finally {
+                    if (!silent) setLoadingStFlip20(false);
+                }
+            };
+
+            const handleRerollStFlip20 = async () => {
+                setLoadingStFlip20(true);
+                try {
+                    const res = await fetch('/api/st-flip-20/reroll', { method: 'POST' });
+                    setStFlip20Data(await res.json());
+                } catch (e) { console.error(e); } finally { setLoadingStFlip20(false); }
+            };
+
+            const handleIntervalStFlip20 = async (iv) => {
+                setLoadingStFlip20(true);
+                try {
+                    const res = await fetch(`/api/st-flip-20/interval?interval=${iv}`, { method: 'POST' });
+                    setStFlip20Data(await res.json());
+                } catch (e) { console.error(e); } finally { setLoadingStFlip20(false); }
+            };
+
+            const handleCloseStFlip20 = async (id) => {
+                setLoadingStFlip20(true);
+                try {
+                    const res = await fetch(`/api/st-flip-20/close/${id}`, { method: 'POST' });
+                    setStFlip20Data(await res.json());
+                } catch (e) { console.error(e); } finally { setLoadingStFlip20(false); }
+            };
 
             const fetchSectorPulse = async (refresh = false) => {
                 setLoadingSector(true);
@@ -4480,6 +5040,8 @@
                         onSelectFnoPaper={() => { setActiveFilter('FNO_PAPER_TRADING'); fetchPaperPortfolio('fno'); requestAnimationFrame(() => mainContentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }}
                         onSelectOptionsPaper={() => { setActiveFilter('OPTIONS_PAPER_TRADING'); fetchPaperPortfolio('options'); requestAnimationFrame(() => mainContentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }}
                         onSelectStockPaper={() => { setActiveFilter('STOCK_PAPER_TRADING'); fetchPaperPortfolio('stock'); requestAnimationFrame(() => mainContentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }}
+                        onSelectVolStraddle={() => { setActiveFilter('VOL_STRADDLE'); fetchVolStraddle(false); requestAnimationFrame(() => mainContentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }}
+                        onSelectStFlip20={() => { setActiveFilter('ST_FLIP_20'); fetchStFlip20(false); requestAnimationFrame(() => mainContentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }}
                         onSelectSwingSupertrend={() => { setActiveFilter('SWING_SUPERTREND'); fetchSwingSupertrend(swingInterval, false); requestAnimationFrame(() => mainContentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }}
                         onSelectSectorPulse={() => { setActiveFilter('SECTOR_PULSE'); fetchSectorPulse(false); requestAnimationFrame(() => mainContentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }}
                     />
@@ -4817,8 +5379,27 @@
                                     </button>
                                 </div>
                             </div>
-                        ) : (activeFilter === 'FNO_PAPER_TRADING' || activeFilter === 'OPTIONS_PAPER_TRADING' || activeFilter === 'STOCK_PAPER_TRADING' || activeFilter === 'SWING_SUPERTREND') ? (
+                        ) : (activeFilter === 'FNO_PAPER_TRADING' || activeFilter === 'OPTIONS_PAPER_TRADING' || activeFilter === 'STOCK_PAPER_TRADING' || activeFilter === 'VOL_STRADDLE' || activeFilter === 'ST_FLIP_20' || activeFilter === 'SWING_SUPERTREND') ? (
                             null
+                        ) : activeFilter === 'VOL_STRADDLE' ? (
+                            <VolStraddleView
+                                data={volStraddleData}
+                                loading={loadingVolStraddle}
+                                onRefresh={() => fetchVolStraddle(false)}
+                                onAutoEnter={handleAutoEnterVolStraddle}
+                                onChangeTarget={handleChangeVolStraddleTarget}
+                                onCloseLeg={handleCloseVolStraddleLeg}
+                                onReset={handleResetVolStraddle}
+                            />
+                        ) : activeFilter === 'ST_FLIP_20' ? (
+                            <StFlip20View
+                                data={stFlip20Data}
+                                loading={loadingStFlip20}
+                                onRefresh={() => fetchStFlip20(false)}
+                                onReroll={handleRerollStFlip20}
+                                onChangeInterval={handleIntervalStFlip20}
+                                onCloseTrade={handleCloseStFlip20}
+                            />
                         ) : activeFilter === 'CATALYSTS' ? (
                             <div className="bg-gradient-to-r from-rose-500/15 via-pink-500/10 to-transparent border border-rose-500/40 rounded-2xl p-4 shadow-lg flex flex-col md:flex-row items-start md:items-center justify-between gap-3">
                                 <div className="flex items-center space-x-3.5">
@@ -5083,6 +5664,25 @@
                                 onUpdateQty={(id, opts) => handleUpdatePaperQty('stock', id, opts)}
                                 onCloseTrade={(id) => handleClosePaperTrade('stock', id)}
                                 onReset={() => handleResetPaper('stock')}
+                            />
+                        ) : activeFilter === 'VOL_STRADDLE' ? (
+                            <VolStraddleView
+                                data={volStraddleData}
+                                loading={loadingVolStraddle}
+                                onRefresh={() => fetchVolStraddle(false)}
+                                onAutoEnter={handleAutoEnterVolStraddle}
+                                onChangeTarget={handleChangeVolStraddleTarget}
+                                onCloseLeg={handleCloseVolStraddleLeg}
+                                onReset={handleResetVolStraddle}
+                            />
+                        ) : activeFilter === 'ST_FLIP_20' ? (
+                            <StFlip20View
+                                data={stFlip20Data}
+                                loading={loadingStFlip20}
+                                onRefresh={() => fetchStFlip20(false)}
+                                onReroll={handleRerollStFlip20}
+                                onChangeInterval={handleIntervalStFlip20}
+                                onCloseTrade={handleCloseStFlip20}
                             />
                         ) : activeFilter === 'CATALYSTS' ? (
                             <NewsCatalystView

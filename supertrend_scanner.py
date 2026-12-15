@@ -181,6 +181,68 @@ def scan_nifty50_supertrend_breakouts(interval: str = "15m", range_str: str = "5
 _LAST_ST_SCAN_TS_MAP: Dict[str, float] = {}
 
 
+def _passes_high_conviction_stock_alert(b: Dict[str, Any], min_vol_ratio: float = 1.8) -> bool:
+    """
+    Multi-timeframe conviction filter for stock-level 15m Supertrend Telegram alerts.
+    Requires:
+      1. Volume surge >= min_vol_ratio (1.8x)
+      2. RSI momentum confirmation (BUY >= 52, SELL <= 48)
+      3. Full 1D 20/50/200 EMA + 1D Supertrend + day_chg_pct alignment
+      4. 1H Supertrend agreement (blocks counter-trend bounces like MRPL)
+    """
+    if not b:
+        return False
+    sig = b.get("signal")
+    if sig not in ("BUY", "SELL"):
+        return False
+    vol_r = float(b.get("vol_ratio") or 0.0)
+    if vol_r < min_vol_ratio:
+        return False
+    rsi = float(b.get("rsi") or 50.0)
+    if sig == "BUY" and rsi < 52.0:
+        return False
+    if sig == "SELL" and rsi > 48.0:
+        return False
+
+    sym = b.get("symbol", "")
+    try:
+        from technicals import get_stock_technicals
+        t1d = get_stock_technicals(sym) or {}
+        c1d = float(t1d.get("current_price") or b.get("cmp") or 0.0)
+        e20 = float(t1d.get("ema20") or 0.0)
+        e50 = float(t1d.get("ema50") or 0.0)
+        e200 = float(t1d.get("ema200") or 0.0)
+        st1d = (t1d.get("supertrend_signal") or "").upper()
+        day_chg = float(t1d.get("day_chg_pct") or 0.0)
+        if not (e20 > 0 and e50 > 0 and e200 > 0):
+            return False
+        if sig == "BUY":
+            if not (c1d > e20 and c1d > e50 and c1d > e200):
+                return False
+            if st1d and st1d != "BUY":
+                return False
+            if day_chg <= 0.0:
+                return False
+        else:
+            if not (c1d < e20 and c1d < e50 and c1d < e200):
+                return False
+            if st1d and st1d != "SELL":
+                return False
+            if day_chg >= 0.0:
+                return False
+    except Exception:
+        return False
+
+    try:
+        st1h = check_symbol_supertrend_flip(sym, interval="1h", range_str="1mo")
+        if not st1h or st1h.get("signal") != sig:
+            return False
+    except Exception:
+        return False
+
+    return True
+
+
 def broadcast_nifty50_supertrend_alerts(force: bool = False, interval: str = "15m") -> Dict[str, Any]:
     """
     Runs every ~5 minutes during live market hours (09:20-15:25 IST) and sends
@@ -210,33 +272,20 @@ def broadcast_nifty50_supertrend_alerts(force: bool = False, interval: str = "15
     today_iso = now_ist.strftime("%Y-%m-%d")
     sent_keys = _load_sent_keys()
     fresh = []
-    for b in breakouts:
-        # For 15m stock alerts, require full 1D 20/50/200 EMA trend alignment (skip counter-trend traps)
-        if interval == "15m" and not b.get("is_index"):
-            try:
-                from technicals import get_stock_technicals
-                t1d = get_stock_technicals(b["symbol"]) or {}
-                c1d = float(t1d.get("current_price") or b.get("cmp") or 0.0)
-                e20 = float(t1d.get("ema20") or 0.0)
-                e50 = float(t1d.get("ema50") or 0.0)
-                e200 = float(t1d.get("ema200") or 0.0)
-                if e20 > 0 and e50 > 0 and e200 > 0:
-                    if b["signal"] == "BUY" and not (c1d > e20 and c1d > e50 and c1d > e200):
-                        continue
-                    if b["signal"] == "SELL" and not (c1d < e20 and c1d < e50 and c1d < e200):
-                        continue
-            except Exception:
-                pass
-        dkey = f"ST_{today_iso}_{b['symbol']}_{b['signal']}_{iv}" if False else f"ST_{today_iso}_{b['symbol']}_{b['signal']}_{interval}"
+    for b in sorted(breakouts, key=lambda x: float(x.get("vol_ratio") or 0.0), reverse=True):
+        # For stock alerts, require multi-timeframe high-conviction alignment (Vol >= 1.8x, RSI, 1D EMA/ST, 1H ST)
+        if not b.get("is_index") and not _passes_high_conviction_stock_alert(b, min_vol_ratio=1.8):
+            continue
+        dkey = f"ST_{today_iso}_{b['symbol']}_{b['signal']}_{interval}"
         if dkey not in sent_keys:
             fresh.append((dkey, b))
 
     if not fresh:
-        return {"status": "ALREADY_SENT", "message": "All current NIFTY 50 Supertrend flips were already notified today."}
+        return {"status": "ALREADY_SENT", "message": "All high-conviction NIFTY 50 Supertrend flips were already notified today."}
 
     newly_sent = []
     sent_count = 0
-    for dkey, b in fresh[:8]:
+    for dkey, b in fresh[:3]:
         is_bull = b["signal"] == "BUY"
         icon = "🚀" if is_bull else "💥"
         prefix = "INDEX " if b.get("is_index") else ""
@@ -830,40 +879,27 @@ def broadcast_cash_supertrend_alerts(force: bool = False, interval: str = "15m")
 
     breakouts = [
         r for r in raw_res
-        if r is not None and r.get("flipped") and float(r.get("vol_ratio") or 0.0) >= 1.5
+        if r is not None and r.get("flipped") and float(r.get("vol_ratio") or 0.0) >= 1.8
     ]
     if not breakouts:
-        return {"status": "NO_BREAKOUTS", "message": f"No {iv} Mid/Smallcap flips with Vol >= 1.5x."}
+        return {"status": "NO_BREAKOUTS", "message": f"No {iv} Mid/Smallcap flips with Vol >= 1.8x."}
 
     today_iso = now_ist.strftime("%Y-%m-%d")
     sent_keys = _load_sent_keys()
     fresh = []
-    for b in breakouts:
-        # Require full 1D 20/50/200 EMA alignment so counter-trend bounces (e.g. below all EMAs) are filtered out
-        try:
-            from technicals import get_stock_technicals
-            t1d = get_stock_technicals(b["symbol"]) or {}
-            c1d = float(t1d.get("current_price") or b.get("cmp") or 0.0)
-            e20 = float(t1d.get("ema20") or 0.0)
-            e50 = float(t1d.get("ema50") or 0.0)
-            e200 = float(t1d.get("ema200") or 0.0)
-            if e20 > 0 and e50 > 0 and e200 > 0:
-                if b["signal"] == "BUY" and not (c1d > e20 and c1d > e50 and c1d > e200):
-                    continue
-                if b["signal"] == "SELL" and not (c1d < e20 and c1d < e50 and c1d < e200):
-                    continue
-        except Exception:
-            pass
+    for b in sorted(breakouts, key=lambda x: float(x.get("vol_ratio") or 0.0), reverse=True):
+        if not _passes_high_conviction_stock_alert(b, min_vol_ratio=1.8):
+            continue
         dkey = f"ST_CASH_{today_iso}_{b['symbol']}_{b['signal']}_{iv}"
         if dkey not in sent_keys:
             fresh.append((dkey, b))
 
     if not fresh:
-        return {"status": "ALREADY_SENT", "message": f"All {iv} Mid/Smallcap flips already notified today."}
+        return {"status": "ALREADY_SENT", "message": f"All high-conviction {iv} Mid/Smallcap flips already notified today."}
 
     newly_sent = []
     sent_count = 0
-    for dkey, b in fresh[:6]:
+    for dkey, b in fresh[:3]:
         sym = b["symbol"]
         tag = "MIDCAP 100" if sym in mc100 else "SMALLCAP 100"
         is_bull = b["signal"] == "BUY"

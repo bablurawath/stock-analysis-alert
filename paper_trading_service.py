@@ -955,12 +955,15 @@ def _select_optimal_option_contract(
 
     # Offset in NSE strike list: for CE +1 is OTM, -1 is ITM; for PE -1 is OTM, +1 is ITM
     # Backtest-proven tiers only: 1-ITM, ATM, 1-OTM (avoid 2-OTM / 3-OTM low-WR lottery tickets)
+    # Slow-volume news (vol_ratio < 1.8x) sticks to 1-ITM / ATM to avoid 1-OTM theta bleed
     sign = -1 if is_bearish else 1
+    item_vol_ratio = float((item or {}).get("vol_ratio") or 1.0)
     tier_offsets = [
         ("1-ITM", -sign),
         ("ATM", 0),
-        ("1-OTM", sign),
     ]
+    if item_vol_ratio >= 1.8:
+        tier_offsets.append(("1-OTM", sign))
 
     evaluated = []
     for tier, offset in tier_offsets:
@@ -2005,6 +2008,8 @@ def scan_intraday_breaking_paper_trades(max_extra_per_day: int = 3) -> None:
                         chg = float(q.get("day_chg_pct") or 0.0)
                         cp = float(q.get("current_price") or 0.0)
                         op = float(q.get("open_price") or 0.0)
+                        hi = float(q.get("high") or 0.0)
+                        lo = float(q.get("low") or 0.0)
                         if cp <= 0 or (m == "stock" and cp < 25.0):
                             continue
                         if m == "stock":
@@ -2014,6 +2019,13 @@ def scan_intraday_breaking_paper_trades(max_extra_per_day: int = 3) -> None:
                             if not (3.0 <= abs(chg) <= 5.2):
                                 continue
                             if op > 0 and ((chg < 0 and cp > op) or (chg > 0 and cp < op)):
+                                continue
+                        # Range-extreme guard: avoid shorting an intraday bounce or buying a fading spike
+                        if hi > lo:
+                            day_range = hi - lo
+                            if chg < 0 and (cp - lo) > 0.40 * day_range:
+                                continue
+                            if chg > 0 and (hi - cp) > 0.40 * day_range:
                                 continue
                         movers.append((sym, q, chg))
                     movers.sort(key=lambda x: abs(x[2]), reverse=True)
@@ -2025,6 +2037,17 @@ def scan_intraday_breaking_paper_trades(max_extra_per_day: int = 3) -> None:
                         if vol_r < 2.0:
                             continue
                         is_bear = (chg < 0)
+                        # 15m Supertrend alignment guard (after 10:00 AM so lagging open-hour ST doesn't block fresh morning shockwaves)
+                        if now_ist.hour >= 10:
+                            try:
+                                from supertrend_scanner import check_symbol_supertrend_flip
+                                st15 = check_symbol_supertrend_flip(sym, interval="15m", range_str="5d")
+                                if st15:
+                                    sig15 = st15.get("signal", "")
+                                    if (is_bear and sig15 == "BUY") or (not is_bear and sig15 == "SELL"):
+                                        continue
+                            except Exception:
+                                pass
                         seg_label = "Cash/Micro" if m == "stock" else "F&O"
                         chosen.append({
                             "symbol": sym,
@@ -2047,6 +2070,7 @@ def scan_intraday_breaking_paper_trades(max_extra_per_day: int = 3) -> None:
                             "conviction_score": min(95, 78 + int(min(15, vol_r * 3))),
                             "criteria_tags": [f"Upstox {chg}%", f"Vol {vol_r}x"],
                             "current_price": q["current_price"],
+                            "vol_ratio": vol_r,
                         })
                         price_map[sym] = {
                             "open_price": q["open_price"],

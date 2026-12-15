@@ -76,6 +76,23 @@ from supertrend_scanner import (
     scan_swing_supertrend_218,
     broadcast_swing_supertrend_alerts
 )
+from vol_straddle_service import (
+    auto_enter_vol_straddles,
+    close_vol_straddle_leg,
+    ensure_opening_vol_straddles_for_today,
+    get_vol_straddle_portfolio,
+    refresh_and_monitor_vol_straddles,
+    reset_vol_straddles,
+    scan_top5_volume_5pct_movers,
+    set_vol_straddle_target,
+)
+from st_flip_paper_service import (
+    close_st_flip_trade,
+    get_st_flip_20_portfolio,
+    reroll_5_random_fno_and_reset,
+    scan_and_process_st_flip_20,
+    set_st_flip_interval,
+)
 
 BASE_DIR = Path(__file__).resolve().parent
 TEMPLATE_FILE = BASE_DIR / "templates" / "index.html"
@@ -164,13 +181,15 @@ def background_worker():
                 if 9 <= now_ist.hour <= 15:
                     scan_intraday_breaking_paper_trades(max_extra_per_day=3)
                     monitor_active_paper_trades()
+                    ensure_opening_vol_straddles_for_today()
+                    refresh_and_monitor_vol_straddles()
+                    scan_and_process_st_flip_20()
                 if (now_ist.hour == 9 and now_ist.minute >= 30) or now_ist.hour >= 10:
                     broadcast_upcoming_3day_iv_radar(force=False)
                 if now_ist.hour == 14 and now_ist.minute >= 30:
                     broadcast_tomorrow_fno_results(force=False)
                 if 9 <= now_ist.hour <= 15:
                     broadcast_shockwave_alerts(force=False)
-                    broadcast_nifty50_supertrend_alerts(force=False, interval="5m")
                     broadcast_nifty50_supertrend_alerts(force=False, interval="15m")
                     broadcast_cash_supertrend_alerts(force=False, interval="15m")
                     broadcast_swing_supertrend_alerts(force=False, interval="1h")
@@ -405,6 +424,56 @@ def api_paper_trading_reset(mode: str = "fno"):
 def api_paper_trading_history(mode: Optional[str] = None, limit: int = 200):
     data = get_paper_history_report(mode=mode, limit=limit)
     return JSONResponse(content=data)
+
+
+@app.get("/api/vol-straddle")
+def api_vol_straddle_portfolio():
+    return JSONResponse(content=get_vol_straddle_portfolio(refresh_live=True))
+
+
+@app.get("/api/vol-straddle/scan")
+def api_vol_straddle_scan(min_move: float = 5.0):
+    return JSONResponse(content=scan_top5_volume_5pct_movers(min_move_pct=min_move))
+
+
+@app.post("/api/vol-straddle/auto-enter")
+def api_vol_straddle_auto_enter(target_pct: Optional[float] = None, min_move: float = 5.0):
+    return JSONResponse(content=auto_enter_vol_straddles(target_pct=target_pct, min_move_pct=min_move))
+
+
+@app.post("/api/vol-straddle/target")
+def api_vol_straddle_target(target_pct: float = 28.0):
+    return JSONResponse(content=set_vol_straddle_target(target_pct=target_pct))
+
+
+@app.post("/api/vol-straddle/close/{straddle_id}")
+def api_vol_straddle_close(straddle_id: str, leg: str = "BOTH"):
+    return JSONResponse(content=close_vol_straddle_leg(straddle_id=straddle_id, leg=leg))
+
+
+@app.post("/api/vol-straddle/reset")
+def api_vol_straddle_reset():
+    return JSONResponse(content=reset_vol_straddles())
+
+
+@app.get("/api/st-flip-20")
+def api_st_flip_20_portfolio():
+    return JSONResponse(content=get_st_flip_20_portfolio(refresh_live=True))
+
+
+@app.post("/api/st-flip-20/reroll")
+def api_st_flip_20_reroll(interval: Optional[str] = None):
+    return JSONResponse(content=reroll_5_random_fno_and_reset(interval=interval))
+
+
+@app.post("/api/st-flip-20/interval")
+def api_st_flip_20_interval(interval: str = "15m"):
+    return JSONResponse(content=set_st_flip_interval(interval=interval))
+
+
+@app.post("/api/st-flip-20/close/{trade_id}")
+def api_st_flip_20_close(trade_id: str):
+    return JSONResponse(content=close_st_flip_trade(trade_id=trade_id))
 
 
 @app.get("/api/sector-pulse")
