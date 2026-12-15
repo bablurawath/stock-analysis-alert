@@ -176,25 +176,47 @@ def _analyze_st_fractal3_macd(symbol: str, interval: str = "5m", range_str: str 
     ticker = f"{symbol.strip().upper().replace('&', '%26')}.NS"
     url = f"https://query1.finance.yahoo.com/v8/finance/chart/{ticker}?interval={interval}&range={range_str}"
     try:
-        req = urllib.request.Request(url, headers=YAHOO_HEADERS)
-        with urllib.request.urlopen(req, timeout=8) as resp:
-            payload = json.loads(resp.read().decode())
-        res_list = payload.get("chart", {}).get("result", [])
-        if not res_list:
-            return None
-        res = res_list[0]
-        meta = res.get("meta", {})
-        timestamps = res.get("timestamp") or []
-        quote = (res.get("indicators", {}).get("quote", []) or [{}])[0]
         highs, lows, closes, vols, dts = [], [], [], [], []
-        ist = timezone(timedelta(hours=5, minutes=30))
-        for ts, h, l, c, v in zip(timestamps, quote.get("high", []), quote.get("low", []), quote.get("close", []), quote.get("volume", [])):
-            if ts is not None and h is not None and l is not None and c is not None:
-                dts.append(datetime.fromtimestamp(int(ts), tz=ist))
-                highs.append(float(h))
-                lows.append(float(l))
-                closes.append(float(c))
-                vols.append(float(v or 0.0))
+        cmp_override = None
+
+        # Primary: Official NSE candles from Upstox v2
+        try:
+            from upstox_client import get_upstox_candles
+            days_map = {"5m": 10, "15m": 15, "1h": 45}
+            u_bars = get_upstox_candles(symbol.strip().upper(), interval=interval, days=days_map.get(interval, 12))
+            if len(u_bars) >= 55:
+                dts = [b["dt"] for b in u_bars]
+                highs = [b["h"] for b in u_bars]
+                lows = [b["l"] for b in u_bars]
+                closes = [b["c"] for b in u_bars]
+                vols = [b["v"] for b in u_bars]
+                cmp_override = closes[-1]
+        except Exception:
+            pass
+
+        # Fallback: Yahoo Finance
+        if len(closes) < 55:
+            req = urllib.request.Request(url, headers=YAHOO_HEADERS)
+            with urllib.request.urlopen(req, timeout=8) as resp:
+                payload = json.loads(resp.read().decode())
+            res_list = payload.get("chart", {}).get("result", [])
+            if not res_list:
+                return None
+            res = res_list[0]
+            meta = res.get("meta", {})
+            timestamps = res.get("timestamp") or []
+            quote = (res.get("indicators", {}).get("quote", []) or [{}])[0]
+            highs, lows, closes, vols, dts = [], [], [], [], []
+            ist = timezone(timedelta(hours=5, minutes=30))
+            for ts, h, l, c, v in zip(timestamps, quote.get("high", []), quote.get("low", []), quote.get("close", []), quote.get("volume", [])):
+                if ts is not None and h is not None and l is not None and c is not None:
+                    dts.append(datetime.fromtimestamp(int(ts), tz=ist))
+                    highs.append(float(h))
+                    lows.append(float(l))
+                    closes.append(float(c))
+                    vols.append(float(v or 0.0))
+            cmp_override = meta.get("regularMarketPrice")
+
         if len(closes) < 55:
             return None
 
@@ -237,7 +259,7 @@ def _analyze_st_fractal3_macd(symbol: str, interval: str = "5m", range_str: str 
         bear_now = st72["signal"] == "SELL" and st103["signal"] == "SELL" and last_c < vwap_now and ema20 < ema50
         bear_prev = prev_st72["signal"] == "SELL" and prev_st103["signal"] == "SELL" and prev_c < vwap_prev
 
-        cmp = round(float(meta.get("regularMarketPrice") or closes[-1]), 2)
+        cmp = round(float(cmp_override or closes[-1]), 2)
         return {
             "symbol": symbol.strip().upper(),
             "interval": interval,

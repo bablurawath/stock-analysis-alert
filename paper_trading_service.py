@@ -1003,7 +1003,32 @@ def _select_optimal_option_contract(
         delta_penalty = 0.0 if abs_delta >= 0.35 else (0.35 - abs_delta) * 120.0
         crush_penalty = (iv_crush_pct * 0.15) if tier in ("1-OTM", "2-OTM", "3-OTM") and ivp_pct >= 75 and expected_roi_pct < 35 else 0.0
         high_roi_bonus = 15.0 if expected_roi_pct >= 45.0 else (8.0 if expected_roi_pct >= 30.0 else 0.0)
-        score = expected_roi_pct + high_roi_bonus - (theta_pct_day * 0.8) - delta_penalty - crush_penalty
+
+        # Institutional Option-Chain OI Wall & Writer-Unwinding Check
+        ce_leg_oi = row.get("CE") or {}
+        pe_leg_oi = row.get("PE") or {}
+        ce_oi = int(ce_leg_oi.get("openInterest") or 0)
+        pe_oi = int(pe_leg_oi.get("openInterest") or 0)
+        ce_chg_oi = int(ce_leg_oi.get("changeinOpenInterest") or 0)
+        pe_chg_oi = int(pe_leg_oi.get("changeinOpenInterest") or 0)
+        oi_adj = 0.0
+        oi_wall = False
+        if not is_bearish:
+            if ce_oi > 0 and pe_oi > 0 and ce_oi > 2.0 * pe_oi and ce_chg_oi >= 0:
+                oi_adj -= 25.0  # Institutional Call Wall overhead
+                if tier == "1-OTM":
+                    oi_wall = True
+            elif ce_chg_oi < 0 and pe_chg_oi > 0:
+                oi_adj += 10.0  # Call short-covering + Put writing support
+        else:
+            if pe_oi > 0 and ce_oi > 0 and pe_oi > 2.0 * ce_oi and pe_chg_oi >= 0:
+                oi_adj -= 25.0  # Institutional Put Wall support
+                if tier == "1-OTM":
+                    oi_wall = True
+            elif pe_chg_oi < 0 and ce_chg_oi > 0:
+                oi_adj += 10.0  # Put short-covering + Call writing pressure
+
+        score = expected_roi_pct + high_roi_bonus + oi_adj - (theta_pct_day * 0.8) - delta_penalty - crush_penalty
 
         evaluated.append({
             "tier": tier,
@@ -1018,13 +1043,15 @@ def _select_optimal_option_contract(
             "theta_pct_day": theta_pct_day,
             "expected_roi_pct": expected_roi_pct,
             "oi": int(leg.get("openInterest") or 0),
+            "oi_wall": oi_wall,
             "score": round(score, 2),
         })
 
     if not evaluated:
         return {"unavailable": True}
 
-    best = max(evaluated, key=lambda x: x["score"])
+    pool = [e for e in evaluated if not e.get("oi_wall")] or evaluated
+    best = max(pool, key=lambda x: x["score"])
     g = best["greeks"]
     reason = (
         f"NSE Live {best['tier']} ({best['strike']} {opt_type} @ ₹{best['entry_prem']}) | "

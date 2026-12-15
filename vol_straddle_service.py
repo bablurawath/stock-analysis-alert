@@ -52,24 +52,40 @@ def _fetch_yesterday_move_and_vol(symbol: str) -> Optional[Dict[str, Any]]:
     ticker = f"{symbol.replace('&', '%26')}.NS"
     url = f"https://query1.finance.yahoo.com/v8/finance/chart/{ticker}?interval=1d&range=1mo"
     try:
-        req = urllib.request.Request(url, headers=YAHOO_HEADERS)
-        with urllib.request.urlopen(req, timeout=8) as resp:
-            payload = json.loads(resp.read().decode())
-        res_list = payload.get("chart", {}).get("result", [])
-        if not res_list:
-            return None
-        res = res_list[0]
-        timestamps = res.get("timestamp") or []
-        quote = (res.get("indicators", {}).get("quote", []) or [{}])[0]
-        raw_c = quote.get("close") or []
-        raw_v = quote.get("volume") or []
-
         bars = []
-        ist_tz = timezone(timedelta(hours=5, minutes=30))
-        for ts, c, v in zip(timestamps, raw_c, raw_v):
-            if ts is not None and c is not None:
-                dt_ist = datetime.fromtimestamp(int(ts), tz=ist_tz).date()
-                bars.append((dt_ist, float(c), float(v or 0.0)))
+        live_cmp_hint = None
+
+        # Primary: Official NSE 1D candles from Upstox v2
+        try:
+            from upstox_client import get_upstox_candles
+            u_bars = get_upstox_candles(symbol, interval="1d", days=40)
+            if len(u_bars) >= 3:
+                bars = [(b["dt"].date(), b["c"], b["v"]) for b in u_bars]
+                live_cmp_hint = bars[-1][1]
+        except Exception:
+            pass
+
+        # Fallback: Yahoo Finance 1d candles
+        if len(bars) < 3:
+            req = urllib.request.Request(url, headers=YAHOO_HEADERS)
+            with urllib.request.urlopen(req, timeout=8) as resp:
+                payload = json.loads(resp.read().decode())
+            res_list = payload.get("chart", {}).get("result", [])
+            if not res_list:
+                return None
+            res = res_list[0]
+            timestamps = res.get("timestamp") or []
+            quote = (res.get("indicators", {}).get("quote", []) or [{}])[0]
+            raw_c = quote.get("close") or []
+            raw_v = quote.get("volume") or []
+
+            bars = []
+            ist_tz = timezone(timedelta(hours=5, minutes=30))
+            for ts, c, v in zip(timestamps, raw_c, raw_v):
+                if ts is not None and c is not None:
+                    dt_ist = datetime.fromtimestamp(int(ts), tz=ist_tz).date()
+                    bars.append((dt_ist, float(c), float(v or 0.0)))
+            live_cmp_hint = (res.get("meta") or {}).get("regularMarketPrice")
 
         if len(bars) < 3:
             return None
@@ -90,7 +106,7 @@ def _fetch_yesterday_move_and_vol(symbol: str) -> Optional[Dict[str, Any]]:
         hist_vols = [b[2] for b in bars[max(0, yest_idx - 20):yest_idx] if b[2] > 0]
         avg_vol = (sum(hist_vols) / len(hist_vols)) if hist_vols else yest_vol
         vol_ratio = (yest_vol / avg_vol) if avg_vol > 0 else 1.0
-        live_cmp = float((res.get("meta") or {}).get("regularMarketPrice") or bars[-1][1])
+        live_cmp = float(live_cmp_hint or bars[-1][1])
 
         return {
             "symbol": symbol,

@@ -98,29 +98,50 @@ def check_symbol_supertrend_flip(
     if not raw_upper:
         return None
 
-    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{ticker}?interval={interval}&range={range_str}"
     try:
-        req = urllib.request.Request(url, headers=YAHOO_HEADERS)
-        with urllib.request.urlopen(req, timeout=8) as resp:
-            payload = json.loads(resp.read().decode())
-        res_list = payload.get("chart", {}).get("result", [])
-        if not res_list:
-            return None
-        res = res_list[0]
-        meta = res.get("meta", {})
-        quote = (res.get("indicators", {}).get("quote", []) or [{}])[0]
-        raw_h = quote.get("high", [])
-        raw_l = quote.get("low", [])
-        raw_c = quote.get("close", [])
-        raw_v = quote.get("volume", [])
-
         highs, lows, closes, vols = [], [], [], []
-        for h, l, c, v in zip(raw_h, raw_l, raw_c, raw_v):
-            if h is not None and l is not None and c is not None:
-                highs.append(float(h))
-                lows.append(float(l))
-                closes.append(float(c))
-                vols.append(float(v or 0.0))
+        cmp_override = None
+
+        # Primary: Official NSE candles from Upstox v2 (real-time, zero Yahoo delay)
+        if not is_index and interval in ("1m", "5m", "15m", "30m", "1h", "1d"):
+            try:
+                from upstox_client import get_upstox_candles
+                days_map = {"1m": 3, "5m": 8, "15m": 12, "30m": 20, "1h": 35, "1d": 120}
+                u_bars = get_upstox_candles(raw_upper, interval=interval, days=days_map.get(interval, 10))
+                if len(u_bars) >= period + 6:
+                    highs = [b["h"] for b in u_bars]
+                    lows = [b["l"] for b in u_bars]
+                    closes = [b["c"] for b in u_bars]
+                    vols = [b["v"] for b in u_bars]
+                    cmp_override = closes[-1]
+            except Exception:
+                pass
+
+        # Fallback: Yahoo Finance chart API (used for indices or when Upstox is offline)
+        if len(closes) < period + 6:
+            url = f"https://query1.finance.yahoo.com/v8/finance/chart/{ticker}?interval={interval}&range={range_str}"
+            req = urllib.request.Request(url, headers=YAHOO_HEADERS)
+            with urllib.request.urlopen(req, timeout=8) as resp:
+                payload = json.loads(resp.read().decode())
+            res_list = payload.get("chart", {}).get("result", [])
+            if not res_list:
+                return None
+            res = res_list[0]
+            meta = res.get("meta", {})
+            quote = (res.get("indicators", {}).get("quote", []) or [{}])[0]
+            raw_h = quote.get("high", [])
+            raw_l = quote.get("low", [])
+            raw_c = quote.get("close", [])
+            raw_v = quote.get("volume", [])
+
+            highs, lows, closes, vols = [], [], [], []
+            for h, l, c, v in zip(raw_h, raw_l, raw_c, raw_v):
+                if h is not None and l is not None and c is not None:
+                    highs.append(float(h))
+                    lows.append(float(l))
+                    closes.append(float(c))
+                    vols.append(float(v or 0.0))
+            cmp_override = meta.get("regularMarketPrice")
 
         if len(closes) < period + 6:
             return None
@@ -129,7 +150,7 @@ def check_symbol_supertrend_flip(
         curr_st = calculate_supertrend(highs[:-1], lows[:-1], closes[:-1], period=period, multiplier=multiplier)
         prev_st = calculate_supertrend(highs[:-2], lows[:-2], closes[:-2], period=period, multiplier=multiplier)
 
-        cmp = round(float(meta.get("regularMarketPrice") or closes[-1]), 2)
+        cmp = round(float(cmp_override or closes[-1]), 2)
         rsi = calculate_rsi(closes[:-1], period=14)
         avg_vol = sum(vols[-22:-2]) / max(1, len(vols[-22:-2])) if len(vols) > 2 else 1.0
         vol_ratio = round((vols[-2] / avg_vol) if avg_vol > 0 else 1.0, 2)

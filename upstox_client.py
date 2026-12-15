@@ -5,7 +5,7 @@ import threading
 import time
 import urllib.parse
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import requests
 
@@ -349,11 +349,13 @@ def fetch_upstox_option_chain(symbol: str, expiry_date: Optional[str] = None) ->
                     "lastPrice": float(ce_md.get("ltp") or 0.0),
                     "impliedVolatility": float(ce_g.get("iv") or 0.0),
                     "openInterest": int(ce_md.get("oi") or 0),
+                    "changeinOpenInterest": int(ce_md.get("oi") or 0) - int(ce_md.get("prev_oi") or ce_md.get("oi") or 0),
                 },
                 "PE": {
                     "lastPrice": float(pe_md.get("ltp") or 0.0),
                     "impliedVolatility": float(pe_g.get("iv") or 0.0),
                     "openInterest": int(pe_md.get("oi") or 0),
+                    "changeinOpenInterest": int(pe_md.get("oi") or 0) - int(pe_md.get("prev_oi") or pe_md.get("oi") or 0),
                 },
             }
             strikes.append(k)
@@ -370,3 +372,114 @@ def fetch_upstox_option_chain(symbol: str, expiry_date: Optional[str] = None) ->
     except Exception as e:
         print(f"[Upstox] Option chain error for {symbol}: {e}")
         return {}
+
+
+_CANDLE_CACHE: Dict[str, Tuple[float, List[Dict[str, Any]]]] = {}
+_CANDLE_CACHE_LOCK = threading.Lock()
+
+
+def _parse_upstox_candles(raw_candles: List[List[Any]]) -> List[Dict[str, Any]]:
+    ist = timezone(timedelta(hours=5, minutes=30))
+    parsed = {}
+    for row in raw_candles or []:
+        if not row or len(row) < 6:
+            continue
+        try:
+            dt = datetime.fromisoformat(str(row[0])).astimezone(ist)
+            ts = int(dt.timestamp())
+            parsed[ts] = {
+                "dt": dt,
+                "ts": ts,
+                "o": float(row[1]),
+                "h": float(row[2]),
+                "l": float(row[3]),
+                "c": float(row[4]),
+                "v": float(row[5] or 0.0),
+            }
+        except Exception:
+            continue
+    return [parsed[k] for k in sorted(parsed.keys())]
+
+
+def _resample_nse_candles(bars: List[Dict[str, Any]], bucket_mins: int) -> List[Dict[str, Any]]:
+    """Resamples 1m/30m Upstox bars into exact 09:15 IST-aligned 5m/15m/1h bars."""
+    if not bars or bucket_mins <= 1:
+        return bars
+    buckets: Dict[Tuple[Any, int], Dict[str, Any]] = {}
+    for b in bars:
+        dt = b["dt"]
+        mins_from_open = (dt.hour * 60 + dt.minute) - (9 * 60 + 15)
+        if mins_from_open < 0:
+            continue
+        b_idx = mins_from_open // bucket_mins
+        key = (dt.date(), b_idx)
+        if key not in buckets:
+            buckets[key] = dict(b)
+        else:
+            cur = buckets[key]
+            cur["h"] = max(cur["h"], b["h"])
+            cur["l"] = min(cur["l"], b["l"])
+            cur["c"] = b["c"]
+            cur["v"] += b["v"]
+    return list(buckets.values())
+
+
+def get_upstox_candles(symbol: str, interval: str = "5m", days: int = 10) -> List[Dict[str, Any]]:
+    """
+    Fetches official NSE historical + live intraday OHLCV candles from Upstox v2.
+    Supports intervals: '1m', '5m', '15m', '30m', '1h', '1d'.
+    Returns [] if Upstox token is not active or symbol key is missing.
+    """
+    headers = _auth_headers()
+    if not headers:
+        return []
+    ikey = get_instrument_key(symbol)
+    if not ikey:
+        return []
+
+    iv = (interval or "5m").strip().lower()
+    ckey = f"{symbol.upper()}_{iv}_{days}"
+    now_ts = time.time()
+    ttl = 20.0 if iv in ("1m", "5m") else 45.0
+    with _CANDLE_CACHE_LOCK:
+        cached = _CANDLE_CACHE.get(ckey)
+        if cached and (now_ts - cached[0]) < ttl:
+            return cached[1]
+
+    up_iv = "day" if iv == "1d" else ("30minute" if iv in ("30m", "1h") else "1minute")
+    now_ist = _ist_now()
+    to_date = now_ist.strftime("%Y-%m-%d")
+    from_date = (now_ist - timedelta(days=max(2, int(days)))).strftime("%Y-%m-%d")
+
+    raw_all: List[List[Any]] = []
+    try:
+        from urllib.parse import quote
+        enc_key = quote(ikey, safe="")
+        hist_url = f"https://api.upstox.com/v2/historical-candle/{enc_key}/{up_iv}/{to_date}/{from_date}"
+        r_hist = requests.get(hist_url, headers=headers, timeout=10)
+        if r_hist.ok:
+            raw_all.extend((r_hist.json().get("data") or {}).get("candles") or [])
+
+        if iv != "1d":
+            intra_url = f"https://api.upstox.com/v2/historical-candle/intraday/{enc_key}/{up_iv}"
+            r_intra = requests.get(intra_url, headers=headers, timeout=8)
+            if r_intra.ok:
+                raw_all.extend((r_intra.json().get("data") or {}).get("candles") or [])
+    except Exception as e:
+        print(f"[Upstox] Candle fetch error for {symbol} ({iv}): {e}")
+        return []
+
+    bars = _parse_upstox_candles(raw_all)
+    if not bars:
+        return []
+
+    if iv == "5m":
+        bars = _resample_nse_candles(bars, 5)
+    elif iv == "15m":
+        bars = _resample_nse_candles(bars, 15)
+    elif iv == "1h":
+        bars = _resample_nse_candles(bars, 60)
+
+    with _CANDLE_CACHE_LOCK:
+        _CANDLE_CACHE[ckey] = (now_ts, bars)
+    return bars
