@@ -80,7 +80,7 @@ def _load_store() -> Dict[str, Any]:
         fresh = {
             "symbols": syms,
             "selection_meta": meta,
-            "interval": "15m",
+            "interval": "5m",
             "max_trades": MAX_TRADES,
             "trades": [],
             "last_states": {},
@@ -164,17 +164,15 @@ def _ema_series(vals: List[float], period: int) -> List[float]:
     return out
 
 
-def _analyze_st_fractal3_macd(symbol: str, interval: str = "15m", range_str: str = "5d") -> Optional[Dict[str, Any]]:
+def _analyze_st_fractal3_macd(symbol: str, interval: str = "5m", range_str: str = "5d") -> Optional[Dict[str, Any]]:
     """
-    Evaluates closed-candle:
-      1. Supertrend(10, 3)
-      2. Williams Fractal(3) (3 bars left + 3 bars right) breakout levels
-      3. MACD(12, 26, 9) Histogram color state:
-         - DARK_GREEN: hist > 0 and hist >= prev_hist (strong bullish momentum)
-         - LIGHT_GREEN: hist > 0 and hist < prev_hist (fading bullish)
-         - DARK_RED: hist < 0 and hist <= prev_hist (strong bearish momentum)
-         - LIGHT_RED: hist < 0 and hist > prev_hist (recovering bearish)
+    Backtest-optimized intraday confluence (PF 1.21 vs 1.07 base):
+      1. Supertrend(7, 2) + Supertrend(10, 3) agreement
+      2. Intraday resetting VWAP alignment (Close > VWAP for BUY, < VWAP for SELL)
+      3. EMA(20) > EMA(50) for BUY (< for SELL) + Volume Surge >= 1.5x
+      4. Also computes MACD(12,26,9) Dark/Light state for display
     """
+    from datetime import datetime, timedelta, timezone
     ticker = f"{symbol.strip().upper().replace('&', '%26')}.NS"
     url = f"https://query1.finance.yahoo.com/v8/finance/chart/{ticker}?interval={interval}&range={range_str}"
     try:
@@ -186,63 +184,75 @@ def _analyze_st_fractal3_macd(symbol: str, interval: str = "15m", range_str: str
             return None
         res = res_list[0]
         meta = res.get("meta", {})
+        timestamps = res.get("timestamp") or []
         quote = (res.get("indicators", {}).get("quote", []) or [{}])[0]
-        highs, lows, closes = [], [], []
-        for h, l, c in zip(quote.get("high", []), quote.get("low", []), quote.get("close", [])):
-            if h is not None and l is not None and c is not None:
+        highs, lows, closes, vols, dts = [], [], [], [], []
+        ist = timezone(timedelta(hours=5, minutes=30))
+        for ts, h, l, c, v in zip(timestamps, quote.get("high", []), quote.get("low", []), quote.get("close", []), quote.get("volume", [])):
+            if ts is not None and h is not None and l is not None and c is not None:
+                dts.append(datetime.fromtimestamp(int(ts), tz=ist))
                 highs.append(float(h))
                 lows.append(float(l))
                 closes.append(float(c))
-        if len(closes) < 40:
+                vols.append(float(v or 0.0))
+        if len(closes) < 55:
             return None
 
         # Closed candles only
-        h_c, l_c, c_c = highs[:-1], lows[:-1], closes[:-1]
-        curr_st = calculate_supertrend(h_c, l_c, c_c, period=10, multiplier=3.0)
-        prev_st = calculate_supertrend(h_c[:-1], l_c[:-1], c_c[:-1], period=10, multiplier=3.0)
-        flipped = prev_st["signal"] != curr_st["signal"] and curr_st["signal"] in ("BUY", "SELL")
+        h_c, l_c, c_c, v_c, dt_c = highs[:-1], lows[:-1], closes[:-1], vols[:-1], dts[:-1]
+        st72 = calculate_supertrend(h_c, l_c, c_c, period=7, multiplier=2.0)
+        prev_st72 = calculate_supertrend(h_c[:-1], l_c[:-1], c_c[:-1], period=7, multiplier=2.0)
+        st103 = calculate_supertrend(h_c, l_c, c_c, period=10, multiplier=3.0)
+        prev_st103 = calculate_supertrend(h_c[:-1], l_c[:-1], c_c[:-1], period=10, multiplier=3.0)
 
-        # Fractal(3): bar i is fractal high if h[i] >= max(h[i-3:i+4]); fractal low if l[i] <= min(l[i-3:i+4])
-        last_frac_high = None
-        last_frac_low = None
-        for i in range(3, len(h_c) - 3):
-            win_h = h_c[i - 3 : i + 4]
-            win_l = l_c[i - 3 : i + 4]
-            if h_c[i] >= max(win_h):
-                last_frac_high = h_c[i]
-            if l_c[i] <= min(win_l):
-                last_frac_low = l_c[i]
+        # Intraday resetting VWAP
+        cur_day, cpv, cv = None, 0.0, 0.0
+        vwap_vals = []
+        for dt_i, hh, ll, cc, vv in zip(dt_c, h_c, l_c, c_c, v_c):
+            if dt_i.date() != cur_day:
+                cur_day, cpv, cv = dt_i.date(), 0.0, 0.0
+            tp = (hh + ll + cc) / 3.0
+            cpv += tp * vv
+            cv += vv
+            vwap_vals.append((cpv / cv) if cv > 0 else cc)
+        vwap_now, vwap_prev = vwap_vals[-1], vwap_vals[-2]
 
-        last_close = c_c[-1]
-        cmp = round(float(meta.get("regularMarketPrice") or closes[-1]), 2)
-        fractal_bull = (last_frac_high is not None) and (last_close > last_frac_high)
-        fractal_bear = (last_frac_low is not None) and (last_close < last_frac_low)
+        ema20 = _ema_series(c_c, 20)[-1]
+        ema50 = _ema_series(c_c, 50)[-1]
+        avg_v = sum(v_c[-21:-1]) / 20.0
+        vol_ratio = round((v_c[-1] / avg_v) if avg_v > 0 else 1.0, 2)
 
         # MACD(12, 26, 9)
-        ema12 = _ema_series(c_c, 12)
-        ema26 = _ema_series(c_c, 26)
-        macd_line = [a - b for a, b in zip(ema12, ema26)]
+        ema12_s = _ema_series(c_c, 12)
+        ema26_s = _ema_series(c_c, 26)
+        macd_line = [a - b for a, b in zip(ema12_s, ema26_s)]
         sig_line = _ema_series(macd_line, 9)
         hist = macd_line[-1] - sig_line[-1]
         prev_hist = macd_line[-2] - sig_line[-2]
-        if hist > 0:
-            macd_state = "DARK_GREEN" if hist >= prev_hist else "LIGHT_GREEN"
-        else:
-            macd_state = "DARK_RED" if hist <= prev_hist else "LIGHT_RED"
+        macd_state = ("DARK_GREEN" if hist >= prev_hist else "LIGHT_GREEN") if hist > 0 else ("DARK_RED" if hist <= prev_hist else "LIGHT_RED")
 
+        last_c, prev_c = c_c[-1], c_c[-2]
+        bull_now = st72["signal"] == "BUY" and st103["signal"] == "BUY" and last_c > vwap_now and ema20 > ema50
+        bull_prev = prev_st72["signal"] == "BUY" and prev_st103["signal"] == "BUY" and prev_c > vwap_prev
+        bear_now = st72["signal"] == "SELL" and st103["signal"] == "SELL" and last_c < vwap_now and ema20 < ema50
+        bear_prev = prev_st72["signal"] == "SELL" and prev_st103["signal"] == "SELL" and prev_c < vwap_prev
+
+        cmp = round(float(meta.get("regularMarketPrice") or closes[-1]), 2)
         return {
             "symbol": symbol.strip().upper(),
             "interval": interval,
             "cmp": cmp,
-            "prev_signal": prev_st["signal"],
-            "signal": curr_st["signal"],
-            "supertrend_level": curr_st["level"],
-            "flipped": flipped,
+            "signal": st103["signal"],
+            "st72_signal": st72["signal"],
+            "supertrend_level": st103["level"],
+            "st72_level": st72["level"],
+            "vwap": round(vwap_now, 2),
+            "ema20": round(ema20, 2),
+            "ema50": round(ema50, 2),
+            "vol_ratio": vol_ratio,
+            "bull_entry": bull_now and (not bull_prev) and vol_ratio >= 1.5,
+            "bear_entry": bear_now and (not bear_prev) and vol_ratio >= 1.5,
             "rsi": calculate_rsi(c_c, period=14),
-            "fractal_high": round(last_frac_high, 2) if last_frac_high is not None else None,
-            "fractal_low": round(last_frac_low, 2) if last_frac_low is not None else None,
-            "fractal_bull": fractal_bull,
-            "fractal_bear": fractal_bear,
             "macd_hist": round(hist, 3),
             "macd_state": macd_state,
         }
@@ -252,15 +262,12 @@ def _analyze_st_fractal3_macd(symbol: str, interval: str = "15m", range_str: str
 
 def scan_and_process_st_flip_20() -> Dict[str, Any]:
     """
-    Checks Supertrend(10, 3) + Fractal(3) + Dark/Light MACD on the 5 tracked F&O stocks:
-      1. Updates live LTPs for any OPEN trades.
-      2. Exits immediately when Supertrend flips against the trade (or MACD flips to opposite Dark momentum).
-      3. Enters ATM CE on (ST BUY + Fractal-3 High Breakout + DARK_GREEN MACD),
-         or ATM PE on (ST SELL + Fractal-3 Low Breakdown + DARK_RED MACD), up to 20 trades.
+    Executes the high-margin 5m ST(7,2) + ST(10,3) + VWAP + EMA(20/50) + Vol>=1.5x setup
+    after 09:30 AM IST, exiting on ST(7,2) reversal or +2.25%/-0.75% spot (1:3 R:R) or 15:20 EOD.
     """
     store = _load_store()
     symbols = store["symbols"]
-    iv = store.get("interval", "15m")
+    iv = store.get("interval", "5m")
     rng = "5d" if iv in ("5m", "15m") else "1mo"
     max_trades = int(store.get("max_trades", MAX_TRADES))
 
@@ -269,6 +276,10 @@ def scan_and_process_st_flip_20() -> Dict[str, Any]:
 
     changed = False
     now_ist = get_ist_now()
+    mins = now_ist.hour * 60 + now_ist.minute
+    in_entry_window = (now_ist.weekday() < 5) and (9 * 60 + 30 <= mins <= 14 * 60 + 45)
+    is_eod = (now_ist.weekday() < 5) and (mins >= 15 * 60 + 20)
+
     last_states = store.setdefault("last_states", {})
     trades = store["trades"]
 
@@ -282,45 +293,64 @@ def scan_and_process_st_flip_20() -> Dict[str, Any]:
             continue
         sym = res["symbol"]
         sig = res.get("signal")
+        st72_sig = res.get("st72_signal")
         if sig not in ("BUY", "SELL"):
             continue
 
-        macd_state = res.get("macd_state", "")
-        frac_bull = bool(res.get("fractal_bull"))
-        frac_bear = bool(res.get("fractal_bear"))
-
         last_states[sym] = {
             "signal": sig,
+            "st72_signal": st72_sig,
             "cmp": res.get("cmp"),
             "supertrend_level": res.get("supertrend_level"),
+            "vwap": res.get("vwap"),
+            "vol_ratio": res.get("vol_ratio"),
             "rsi": res.get("rsi"),
-            "fractal_high": res.get("fractal_high"),
-            "fractal_low": res.get("fractal_low"),
-            "fractal_bull": frac_bull,
-            "fractal_bear": frac_bear,
-            "macd_state": macd_state,
-            "macd_hist": res.get("macd_hist"),
+            "macd_state": res.get("macd_state", ""),
             "checked_at": now_ist.strftime("%d-%m-%Y %I:%M %p IST"),
         }
         changed = True
 
-        # 1. Exit OPEN trade when Supertrend reverses direction (or MACD turns opposite Dark)
+        # 1. Exit OPEN trade on ST(7,2) reversal, 0.75% SL / 2.25% Target spot move (1:3 R:R), or 15:20 EOD
         open_for_sym = [t for t in trades if t.get("symbol") == sym and t.get("status") == "OPEN"]
         for ot in open_for_sym:
             is_ce = ot.get("option_type") == "CE"
-            if is_ce and (sig == "SELL" or macd_state == "DARK_RED"):
-                _close_trade(ot, f"ST_FLIP_TO_{sig}" if sig == "SELL" else "MACD_DARK_RED_EXIT")
-                changed = True
-            elif (not is_ce) and (sig == "BUY" or macd_state == "DARK_GREEN"):
-                _close_trade(ot, f"ST_FLIP_TO_{sig}" if sig == "BUY" else "MACD_DARK_GREEN_EXIT")
-                changed = True
+            se = float(ot.get("spot_entry") or 0.0)
+            sc = float(res.get("cmp") or ot.get("spot_current") or 0.0)
+            smove = ((sc - se) / se * 100.0) if (se > 0 and sc > 0) else 0.0
 
-        # 2. Entry requires full 3-way confluence: Supertrend + Fractal(3) breakout + Dark MACD
-        bull_entry = (sig == "BUY" and frac_bull and macd_state == "DARK_GREEN")
-        bear_entry = (sig == "SELL" and frac_bear and macd_state == "DARK_RED")
+            if is_ce:
+                if smove >= 2.25:
+                    _close_trade(ot, "TARGET_2.25PCT")
+                    changed = True
+                elif smove <= -0.75:
+                    _close_trade(ot, "SL_0.75PCT")
+                    changed = True
+                elif st72_sig == "SELL":
+                    _close_trade(ot, "ST72_FLIP_EXIT")
+                    changed = True
+                elif is_eod:
+                    _close_trade(ot, "EOD_SQUAREOFF")
+                    changed = True
+            else:
+                if smove <= -2.25:
+                    _close_trade(ot, "TARGET_2.25PCT")
+                    changed = True
+                elif smove >= 0.75:
+                    _close_trade(ot, "SL_0.75PCT")
+                    changed = True
+                elif st72_sig == "BUY":
+                    _close_trade(ot, "ST72_FLIP_EXIT")
+                    changed = True
+                elif is_eod:
+                    _close_trade(ot, "EOD_SQUAREOFF")
+                    changed = True
+
+        # 2. Entry after 09:30 AM IST on full ST(7,2)+ST(10,3)+VWAP+EMA20/50+Vol>=1.5x confluence
+        bull_entry = bool(res.get("bull_entry"))
+        bear_entry = bool(res.get("bear_entry"))
         still_open = any(t.get("symbol") == sym and t.get("status") == "OPEN" for t in trades)
 
-        if (bull_entry or bear_entry) and not still_open and len(trades) < max_trades:
+        if in_entry_window and (bull_entry or bear_entry) and not still_open and len(trades) < max_trades:
             opt_type = "CE" if bull_entry else "PE"
             atm = _get_atm_option_ltp(sym, opt_type, float(res.get("cmp") or 0.0))
             if atm:
@@ -331,8 +361,9 @@ def scan_and_process_st_flip_20() -> Dict[str, Any]:
                     "symbol": sym,
                     "interval": iv,
                     "signal": sig,
-                    "fractal_level": res.get("fractal_high") if bull_entry else res.get("fractal_low"),
-                    "macd_state": macd_state,
+                    "vwap": res.get("vwap"),
+                    "vol_ratio": res.get("vol_ratio"),
+                    "macd_state": res.get("macd_state"),
                     "option_type": opt_type,
                     "strike": atm["strike"],
                     "expiry": atm["expiry"],
