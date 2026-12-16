@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from database import load_kv_state, save_kv_state
 from fno_service import NSE_FNO_SYMBOLS, fetch_live_nse_option_chain, get_fno_lot_size
 from news_catalyst_service import get_ist_now
 from supertrend_scanner import YAHOO_HEADERS, calculate_rsi, calculate_supertrend, scan_swing_supertrend_218
@@ -70,11 +71,22 @@ def _pick_best_5_trending_fno() -> tuple[List[str], Dict[str, Any]]:
 
 def _load_store() -> Dict[str, Any]:
     with _LOCK:
+        try:
+            db_data = load_kv_state("st_flip_20_state")
+            if isinstance(db_data, dict) and db_data.get("symbols"):
+                db_data.setdefault("interval", "5m")
+                db_data.setdefault("max_trades", MAX_TRADES)
+                db_data.setdefault("trades", [])
+                db_data.setdefault("last_states", {})
+                db_data.setdefault("selection_meta", {})
+                return db_data
+        except Exception:
+            pass
         if ST_FLIP_FILE.exists():
             try:
                 data = json.loads(ST_FLIP_FILE.read_text(encoding="utf-8"))
                 if isinstance(data, dict) and data.get("symbols"):
-                    data.setdefault("interval", "15m")
+                    data.setdefault("interval", "5m")
                     data.setdefault("max_trades", MAX_TRADES)
                     data.setdefault("trades", [])
                     data.setdefault("last_states", {})
@@ -97,6 +109,10 @@ def _load_store() -> Dict[str, Any]:
 
 def _save_store(data: Dict[str, Any]) -> None:
     with _LOCK:
+        try:
+            save_kv_state("st_flip_20_state", json.loads(json.dumps(data, default=str)))
+        except Exception as e:
+            print(f"[StFlip20] DB save error: {e}")
         try:
             ST_FLIP_FILE.write_text(json.dumps(data, indent=2, default=str), encoding="utf-8")
         except Exception as e:

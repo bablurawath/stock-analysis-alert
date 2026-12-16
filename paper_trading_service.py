@@ -993,8 +993,9 @@ def _select_optimal_option_contract(
 
         greeks = _bs_option_greeks(live_spot, k_float, t_pre, pre_iv, opt_type)
         abs_delta = abs(greeks["delta"])
-        # Skip cheap far-OTM lottery tickets (< ₹10 or Delta < 0.30) where spread & theta destroy value
-        if real_ltp < 10.0 or abs_delta < 0.30:
+        # Skip cheap far-OTM lottery tickets (scale min premium by spot price so ₹50-₹250 F&O stocks aren't blocked)
+        min_prem = 2.0 if live_spot < 250.0 else (5.0 if live_spot < 500.0 else 10.0)
+        if real_ltp < min_prem or abs_delta < 0.30:
             continue
         theta_pct_day = round((abs(greeks["theta_daily"]) / real_ltp) * 100.0, 2)
         exit_prem = max(0.05, round(_bs_option_price(target_spot, k_float, t_post, post_iv, opt_type), 2))
@@ -1896,7 +1897,8 @@ def ensure_opening_paper_trades_for_today() -> None:
     """
     now_ist = get_ist_now()
     market = get_market_status(now_ist)
-    if not market.get("is_open"):
+    mins = now_ist.hour * 60 + now_ist.minute
+    if not market.get("is_open") or mins > (14 * 60 + 45):
         return
     session_date = _get_display_session_date(now_ist)
     store = _load_paper_store()
@@ -2232,7 +2234,8 @@ def monitor_active_paper_trades() -> None:
     """
     now_ist = get_ist_now()
     market = get_market_status(now_ist)
-    if not market.get("is_open"):
+    mins = now_ist.hour * 60 + now_ist.minute
+    if not market.get("is_open") or mins > (14 * 60 + 45):
         return
     for m in ("fno", "options", "stock"):
         try:

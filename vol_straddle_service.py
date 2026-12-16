@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from database import load_kv_state, save_kv_state
 from fno_service import (
     NSE_FNO_SYMBOLS,
     fetch_live_nse_option_chain,
@@ -23,6 +24,15 @@ _LOCK = threading.RLock()
 
 def _load_store() -> Dict[str, Any]:
     with _LOCK:
+        try:
+            db_data = load_kv_state("vol_straddle_state")
+            if isinstance(db_data, dict) and "straddles" in db_data:
+                db_data.setdefault("target_pct", 28.0)
+                db_data.setdefault("straddles", [])
+                db_data.setdefault("last_scan", None)
+                return db_data
+        except Exception:
+            pass
         if STRADDLE_FILE.exists():
             try:
                 data = json.loads(STRADDLE_FILE.read_text(encoding="utf-8"))
@@ -38,6 +48,10 @@ def _load_store() -> Dict[str, Any]:
 
 def _save_store(data: Dict[str, Any]) -> None:
     with _LOCK:
+        try:
+            save_kv_state("vol_straddle_state", json.loads(json.dumps(data, default=str)))
+        except Exception as e:
+            print(f"[VolStraddle] DB save error: {e}")
         try:
             STRADDLE_FILE.write_text(json.dumps(data, indent=2, default=str), encoding="utf-8")
         except Exception as e:

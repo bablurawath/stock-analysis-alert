@@ -1,3 +1,4 @@
+import math
 import os
 import secrets
 import sys
@@ -395,10 +396,27 @@ def api_broadcast_supertrend(force: bool = False, interval: str = "15m"):
     res = broadcast_nifty50_supertrend_alerts(force=force, interval=interval)
     return JSONResponse(content=res)
 
+def _sanitize_json(obj):
+    if isinstance(obj, float):
+        return obj if math.isfinite(obj) else 0.0
+    if isinstance(obj, dict):
+        return {k: _sanitize_json(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_sanitize_json(v) for v in obj]
+    return obj
+
+
+def _safe_json_response(fn, *args, **kwargs):
+    try:
+        return JSONResponse(content=_sanitize_json(fn(*args, **kwargs)))
+    except Exception as e:
+        print(f"[API Error] {fn.__name__}: {e}")
+        return JSONResponse(status_code=500, content={"status": "ERROR", "message": str(e)})
+
+
 @app.get("/api/supertrend/swing")
 def api_supertrend_swing(interval: str = "1h", refresh: bool = False, universe: str = "all"):
-    data = scan_swing_supertrend_218(interval=interval, force_refresh=refresh, universe=universe)
-    return JSONResponse(content=data)
+    return _safe_json_response(scan_swing_supertrend_218, interval=interval, force_refresh=refresh, universe=universe)
 
 @app.post("/api/broadcast/supertrend-swing")
 @app.get("/api/broadcast/supertrend-swing")
@@ -408,13 +426,11 @@ def api_broadcast_supertrend_swing(force: bool = False, interval: str = "1h", un
 
 @app.get("/api/paper-trading")
 def api_paper_trading(mode: str = "fno", refresh: bool = False, all_days: bool = False):
-    data = get_paper_portfolio(mode=mode, auto_create=refresh, refresh_live=refresh, today_only=not all_days)
-    return JSONResponse(content=data)
+    return _safe_json_response(get_paper_portfolio, mode=mode, auto_create=refresh, refresh_live=refresh, today_only=not all_days)
 
 @app.post("/api/paper-trading/auto-pick")
 def api_paper_trading_auto_pick(mode: str = "fno", force: bool = True):
-    data = auto_pick_and_buy_top5(mode=mode, force_refresh=force)
-    return JSONResponse(content=data)
+    return _safe_json_response(auto_pick_and_buy_top5, mode=mode, force_refresh=force)
 
 @app.post("/api/paper-trading/update-qty/{trade_id}")
 @app.post("/api/paper-trading/update-lots/{trade_id}")
@@ -445,52 +461,52 @@ def api_paper_trading_history(mode: Optional[str] = None, limit: int = 200):
 
 @app.get("/api/vol-straddle")
 def api_vol_straddle_portfolio(refresh: bool = False):
-    return JSONResponse(content=get_vol_straddle_portfolio(refresh_live=refresh))
+    return _safe_json_response(get_vol_straddle_portfolio, refresh_live=refresh)
 
 
 @app.get("/api/vol-straddle/scan")
 def api_vol_straddle_scan(min_move: float = 5.0):
-    return JSONResponse(content=scan_top5_volume_5pct_movers(min_move_pct=min_move))
+    return _safe_json_response(scan_top5_volume_5pct_movers, min_move_pct=min_move)
 
 
 @app.post("/api/vol-straddle/auto-enter")
 def api_vol_straddle_auto_enter(target_pct: Optional[float] = None, min_move: float = 5.0):
-    return JSONResponse(content=auto_enter_vol_straddles(target_pct=target_pct, min_move_pct=min_move))
+    return _safe_json_response(auto_enter_vol_straddles, target_pct=target_pct, min_move_pct=min_move)
 
 
 @app.post("/api/vol-straddle/target")
 def api_vol_straddle_target(target_pct: float = 28.0):
-    return JSONResponse(content=set_vol_straddle_target(target_pct=target_pct))
+    return _safe_json_response(set_vol_straddle_target, target_pct=target_pct)
 
 
 @app.post("/api/vol-straddle/close/{straddle_id}")
 def api_vol_straddle_close(straddle_id: str, leg: str = "BOTH"):
-    return JSONResponse(content=close_vol_straddle_leg(straddle_id=straddle_id, leg=leg))
+    return _safe_json_response(close_vol_straddle_leg, straddle_id=straddle_id, leg=leg)
 
 
 @app.post("/api/vol-straddle/reset")
 def api_vol_straddle_reset():
-    return JSONResponse(content=reset_vol_straddles())
+    return _safe_json_response(reset_vol_straddles)
 
 
 @app.get("/api/st-flip-20")
 def api_st_flip_20_portfolio(refresh: bool = False):
-    return JSONResponse(content=get_st_flip_20_portfolio(refresh_live=refresh))
+    return _safe_json_response(get_st_flip_20_portfolio, refresh_live=refresh)
 
 
 @app.post("/api/st-flip-20/reroll")
 def api_st_flip_20_reroll(interval: Optional[str] = None):
-    return JSONResponse(content=reroll_5_random_fno_and_reset(interval=interval))
+    return _safe_json_response(reroll_5_random_fno_and_reset, interval=interval)
 
 
 @app.post("/api/st-flip-20/interval")
 def api_st_flip_20_interval(interval: str = "15m"):
-    return JSONResponse(content=set_st_flip_interval(interval=interval))
+    return _safe_json_response(set_st_flip_interval, interval=interval)
 
 
 @app.post("/api/st-flip-20/close/{trade_id}")
 def api_st_flip_20_close(trade_id: str):
-    return JSONResponse(content=close_st_flip_trade(trade_id=trade_id))
+    return _safe_json_response(close_st_flip_trade, trade_id=trade_id)
 
 
 @app.get("/api/sector-pulse")

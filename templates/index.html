@@ -4540,11 +4540,25 @@
             const [sectorData, setSectorData] = useState(null);
             const [loadingSector, setLoadingSector] = useState(false);
 
+            const safeFetchJson = async (url, options = {}) => {
+                const res = await fetch(url, options);
+                const text = await res.text();
+                let json = null;
+                try {
+                    json = text ? JSON.parse(text) : {};
+                } catch (_) {
+                    throw new Error(`Server returned non-JSON (${res.status}). Render may be restarting — please retry in 10s.`);
+                }
+                if (!res.ok || (json && json.status === 'ERROR')) {
+                    throw new Error((json && json.message) || `Request failed (${res.status})`);
+                }
+                return json;
+            };
+
             const fetchVolStraddle = async (silent = false, refresh = false) => {
                 if (!silent) setLoadingVolStraddle(true);
                 try {
-                    const res = await fetch(`/api/vol-straddle?refresh=${refresh}`);
-                    const json = await res.json();
+                    const json = await safeFetchJson(`/api/vol-straddle?refresh=${refresh}`);
                     setVolStraddleData(json);
                 } catch (e) {
                     console.error('Error loading vol straddle:', e);
@@ -4556,12 +4570,11 @@
             const handleAutoEnterVolStraddle = async () => {
                 setLoadingVolStraddle(true);
                 try {
-                    const res = await fetch('/api/vol-straddle/auto-enter', { method: 'POST' });
-                    const json = await res.json();
+                    const json = await safeFetchJson('/api/vol-straddle/auto-enter', { method: 'POST' });
                     if (json.portfolio) setVolStraddleData(json.portfolio);
                     else await fetchVolStraddle(true);
                 } catch (e) {
-                    alert('Error scanning 5%+ F&O movers: ' + e);
+                    alert('Error scanning 5%+ F&O movers: ' + (e.message || e));
                 } finally {
                     setLoadingVolStraddle(false);
                 }
@@ -4570,8 +4583,7 @@
             const handleChangeVolStraddleTarget = async (pct) => {
                 setLoadingVolStraddle(true);
                 try {
-                    const res = await fetch(`/api/vol-straddle/target?target_pct=${pct}`, { method: 'POST' });
-                    const json = await res.json();
+                    const json = await safeFetchJson(`/api/vol-straddle/target?target_pct=${pct}`, { method: 'POST' });
                     if (json.portfolio) setVolStraddleData(json.portfolio);
                 } catch (e) {
                     console.error(e);
@@ -4583,8 +4595,7 @@
             const handleCloseVolStraddleLeg = async (id, leg = 'BOTH') => {
                 setLoadingVolStraddle(true);
                 try {
-                    const res = await fetch(`/api/vol-straddle/close/${id}?leg=${leg}`, { method: 'POST' });
-                    const json = await res.json();
+                    const json = await safeFetchJson(`/api/vol-straddle/close/${id}?leg=${leg}`, { method: 'POST' });
                     if (json.portfolio) setVolStraddleData(json.portfolio);
                 } catch (e) {
                     console.error(e);
@@ -4596,8 +4607,7 @@
             const handleResetVolStraddle = async () => {
                 setLoadingVolStraddle(true);
                 try {
-                    const res = await fetch('/api/vol-straddle/reset', { method: 'POST' });
-                    const json = await res.json();
+                    const json = await safeFetchJson('/api/vol-straddle/reset', { method: 'POST' });
                     if (json.portfolio) setVolStraddleData(json.portfolio);
                 } catch (e) {
                     console.error(e);
@@ -4609,8 +4619,7 @@
             const fetchStFlip20 = async (silent = false, refresh = false) => {
                 if (!silent) setLoadingStFlip20(true);
                 try {
-                    const res = await fetch(`/api/st-flip-20?refresh=${refresh}`);
-                    const json = await res.json();
+                    const json = await safeFetchJson(`/api/st-flip-20?refresh=${refresh}`);
                     setStFlip20Data(json);
                 } catch (e) {
                     console.error('Error loading ST Flip 20:', e);
@@ -4622,24 +4631,21 @@
             const handleRerollStFlip20 = async () => {
                 setLoadingStFlip20(true);
                 try {
-                    const res = await fetch('/api/st-flip-20/reroll', { method: 'POST' });
-                    setStFlip20Data(await res.json());
+                    setStFlip20Data(await safeFetchJson('/api/st-flip-20/reroll', { method: 'POST' }));
                 } catch (e) { console.error(e); } finally { setLoadingStFlip20(false); }
             };
 
             const handleIntervalStFlip20 = async (iv) => {
                 setLoadingStFlip20(true);
                 try {
-                    const res = await fetch(`/api/st-flip-20/interval?interval=${iv}`, { method: 'POST' });
-                    setStFlip20Data(await res.json());
+                    setStFlip20Data(await safeFetchJson(`/api/st-flip-20/interval?interval=${iv}`, { method: 'POST' }));
                 } catch (e) { console.error(e); } finally { setLoadingStFlip20(false); }
             };
 
             const handleCloseStFlip20 = async (id) => {
                 setLoadingStFlip20(true);
                 try {
-                    const res = await fetch(`/api/st-flip-20/close/${id}`, { method: 'POST' });
-                    setStFlip20Data(await res.json());
+                    setStFlip20Data(await safeFetchJson(`/api/st-flip-20/close/${id}`, { method: 'POST' }));
                 } catch (e) { console.error(e); } finally { setLoadingStFlip20(false); }
             };
 
@@ -4691,8 +4697,7 @@
             const fetchPaperPortfolio = async (mode = 'fno', silent = false, refresh = false) => {
                 if (!silent) setLoadingPaper(true);
                 try {
-                    const res = await fetch(`/api/paper-trading?mode=${mode}&refresh=${refresh}`);
-                    const json = await res.json();
+                    const json = await safeFetchJson(`/api/paper-trading?mode=${mode}&refresh=${refresh}`);
                     setPortfolioByMode(mode, json);
                 } catch (e) {
                     console.error('Error loading paper trading portfolio:', e);
@@ -4704,8 +4709,7 @@
             const handleAutoPickPaper = async (mode = 'fno') => {
                 setLoadingPaper(true);
                 try {
-                    const res = await fetch(`/api/paper-trading/auto-pick?mode=${mode}&force=true`, { method: 'POST' });
-                    const json = await res.json();
+                    const json = await safeFetchJson(`/api/paper-trading/auto-pick?mode=${mode}&force=true`, { method: 'POST' });
                     setPortfolioByMode(mode, json);
                 } catch (e) {
                     alert('Auto-pick failed: ' + e);
