@@ -1656,6 +1656,20 @@ def get_paper_portfolio(mode: str = "fno", auto_create: bool = True) -> Dict[str
                     ):
                         trend_exit_hit = True
 
+            # Red-trade 15m Supertrend reversal guard (after 10:00 AM): cut losing trades when 15m trend flips against them
+            red_thresh = -12.0 if mode == "options" else (-0.8 if mode == "fno" else -1.2)
+            if not trend_exit_hit and p_pct <= red_thresh and now_ist.hour >= 10:
+                try:
+                    from supertrend_scanner import check_symbol_supertrend_flip
+                    st15_red = check_symbol_supertrend_flip(orig.get("symbol", ""), interval="15m", range_str="5d")
+                    if st15_red:
+                        sig15_red = st15_red.get("signal", "")
+                        is_bear_trade = (orig.get("option_type") == "PE") if mode == "options" else (orig.get("side") == "SHORT")
+                        if (not is_bear_trade and sig15_red == "SELL") or (is_bear_trade and sig15_red == "BUY"):
+                            trend_exit_hit = True
+                except Exception:
+                    pass
+
             # Profit-Reversal Exit: ride strength as long as trend holds; once in profit and 15m Supertrend
             # turns against the trade (into downtrend for LONG/CE, uptrend for SHORT/PE), exit and lock profit.
             profit_reversal_hit = False
@@ -2039,11 +2053,12 @@ def scan_intraday_breaking_paper_trades(max_extra_per_day: int = 3) -> None:
                         lo = float(q.get("low") or 0.0)
                         if cp <= 0 or (m == "stock" and cp < 25.0):
                             continue
+                        min_mv = 2.0 if m in ("fno", "options") else 2.5
                         if m == "stock":
-                            if not (3.0 <= chg <= 5.2 and (op <= 0 or cp >= op)):
+                            if not (min_mv <= chg <= 5.2 and (op <= 0 or cp >= op)):
                                 continue
                         else:
-                            if not (3.0 <= abs(chg) <= 5.2):
+                            if not (min_mv <= abs(chg) <= 5.2):
                                 continue
                             if op > 0 and ((chg < 0 and cp > op) or (chg > 0 and cp < op)):
                                 continue
@@ -2056,12 +2071,13 @@ def scan_intraday_breaking_paper_trades(max_extra_per_day: int = 3) -> None:
                                 continue
                         movers.append((sym, q, chg))
                     movers.sort(key=lambda x: abs(x[2]), reverse=True)
-                    for sym, q, chg in movers[:8]:
+                    for sym, q, chg in movers[:10]:
                         if len(chosen) >= remaining_slots:
                             break
                         tech = get_stock_technicals(sym) or {}
                         vol_r = float(tech.get("vol_ratio") or 0.0)
-                        if vol_r < 2.0:
+                        min_vol = 2.0 if abs(chg) >= 3.0 else 1.5
+                        if vol_r < min_vol:
                             continue
                         is_bear = (chg < 0)
                         # 15m Supertrend alignment guard (after 10:00 AM so lagging open-hour ST doesn't block fresh morning shockwaves)

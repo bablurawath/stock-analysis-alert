@@ -169,21 +169,15 @@ def background_worker():
             # 3. Check and broadcast Morning Pre-Market F&O Radar & High-Impact News (from 8:00 AM IST)
             ist = timezone(timedelta(hours=5, minutes=30))
             now_ist = datetime.now(ist)
-            # Only run market-day scheduled Telegram broadcasts on weekdays (Mon=0 .. Fri=4)
+            # Only run market-day scheduled Telegram broadcasts & heavy scans on weekdays (Mon=0 .. Fri=4)
             if now_ist.weekday() < 5:
                 if now_ist.hour >= 8:
                     broadcast_today_fno_results(force=False)
                     broadcast_morning_high_impact_news(force=False)
                 if (now_ist.hour == 8 and now_ist.minute >= 45) or (now_ist.hour == 9 and now_ist.minute < 15):
                     prepare_premarket_paper_trades_for_today()
-                if (now_ist.hour == 9 and now_ist.minute >= 15) or now_ist.hour >= 10:
-                    ensure_opening_paper_trades_for_today()
                 if 9 <= now_ist.hour <= 15:
                     scan_intraday_breaking_paper_trades(max_extra_per_day=3)
-                    monitor_active_paper_trades()
-                    ensure_opening_vol_straddles_for_today()
-                    refresh_and_monitor_vol_straddles()
-                    scan_and_process_st_flip_20()
                 if (now_ist.hour == 9 and now_ist.minute >= 30) or now_ist.hour >= 10:
                     broadcast_upcoming_3day_iv_radar(force=False)
                 if now_ist.hour == 14 and now_ist.minute >= 30:
@@ -204,6 +198,25 @@ def background_worker():
 
         time.sleep(POLL_INTERVAL)
 
+
+def paper_monitor_worker():
+    """Dedicated fast 30-second loop for Paper Trading, Vol Straddle, and ST Flip 20 so they never block behind 200-stock scans."""
+    while True:
+        try:
+            now_ist = get_ist_now()
+            if now_ist.weekday() < 5:
+                if (now_ist.hour == 9 and now_ist.minute >= 15) or now_ist.hour >= 10:
+                    ensure_opening_paper_trades_for_today()
+                if 9 <= now_ist.hour <= 15:
+                    monitor_active_paper_trades()
+                    ensure_opening_vol_straddles_for_today()
+                    refresh_and_monitor_vol_straddles()
+                    scan_and_process_st_flip_20()
+        except Exception as e:
+            print(f"[Paper Monitor Error] {e}")
+        time.sleep(30)
+
+
 def index_supertrend_1m_worker():
     """Lightweight 30-second poller for NIFTY 50 & BANKNIFTY 1m & 5m Supertrend breakouts."""
     while True:
@@ -219,6 +232,8 @@ def index_supertrend_1m_worker():
 def on_startup():
     worker_thread = threading.Thread(target=background_worker, daemon=True)
     worker_thread.start()
+    paper_thread = threading.Thread(target=paper_monitor_worker, daemon=True)
+    paper_thread.start()
     index_1m_thread = threading.Thread(target=index_supertrend_1m_worker, daemon=True)
     index_1m_thread.start()
 
@@ -390,8 +405,8 @@ def api_broadcast_supertrend_swing(force: bool = False, interval: str = "1h", un
     return JSONResponse(content=res)
 
 @app.get("/api/paper-trading")
-def api_paper_trading(mode: str = "fno"):
-    data = get_paper_portfolio(mode=mode, auto_create=True)
+def api_paper_trading(mode: str = "fno", refresh: bool = False):
+    data = get_paper_portfolio(mode=mode, auto_create=refresh)
     return JSONResponse(content=data)
 
 @app.post("/api/paper-trading/auto-pick")
@@ -427,8 +442,8 @@ def api_paper_trading_history(mode: Optional[str] = None, limit: int = 200):
 
 
 @app.get("/api/vol-straddle")
-def api_vol_straddle_portfolio():
-    return JSONResponse(content=get_vol_straddle_portfolio(refresh_live=True))
+def api_vol_straddle_portfolio(refresh: bool = False):
+    return JSONResponse(content=get_vol_straddle_portfolio(refresh_live=refresh))
 
 
 @app.get("/api/vol-straddle/scan")
@@ -457,8 +472,8 @@ def api_vol_straddle_reset():
 
 
 @app.get("/api/st-flip-20")
-def api_st_flip_20_portfolio():
-    return JSONResponse(content=get_st_flip_20_portfolio(refresh_live=True))
+def api_st_flip_20_portfolio(refresh: bool = False):
+    return JSONResponse(content=get_st_flip_20_portfolio(refresh_live=refresh))
 
 
 @app.post("/api/st-flip-20/reroll")

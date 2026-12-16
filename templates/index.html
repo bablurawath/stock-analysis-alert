@@ -3037,7 +3037,7 @@
                             </div>
                             <div className="flex flex-wrap items-center gap-2">
                                 <div className="inline-flex items-center bg-[#111419] border border-[#262c36] rounded-md p-0.5 text-xs">
-                                    {['5m', '15m', '1h'].map((tf) => (
+                                    {['1m', '5m', '15m', '1h'].map((tf) => (
                                         <button
                                             key={tf}
                                             type="button"
@@ -4540,10 +4540,10 @@
             const [sectorData, setSectorData] = useState(null);
             const [loadingSector, setLoadingSector] = useState(false);
 
-            const fetchVolStraddle = async (silent = false) => {
+            const fetchVolStraddle = async (silent = false, refresh = false) => {
                 if (!silent) setLoadingVolStraddle(true);
                 try {
-                    const res = await fetch('/api/vol-straddle');
+                    const res = await fetch(`/api/vol-straddle?refresh=${refresh}`);
                     const json = await res.json();
                     setVolStraddleData(json);
                 } catch (e) {
@@ -4606,10 +4606,10 @@
                 }
             };
 
-            const fetchStFlip20 = async (silent = false) => {
+            const fetchStFlip20 = async (silent = false, refresh = false) => {
                 if (!silent) setLoadingStFlip20(true);
                 try {
-                    const res = await fetch('/api/st-flip-20');
+                    const res = await fetch(`/api/st-flip-20?refresh=${refresh}`);
                     const json = await res.json();
                     setStFlip20Data(json);
                 } catch (e) {
@@ -4688,10 +4688,10 @@
                 else setFnoPaperPortfolio(json);
             };
 
-            const fetchPaperPortfolio = async (mode = 'fno', silent = false) => {
+            const fetchPaperPortfolio = async (mode = 'fno', silent = false, refresh = false) => {
                 if (!silent) setLoadingPaper(true);
                 try {
-                    const res = await fetch(`/api/paper-trading?mode=${mode}`);
+                    const res = await fetch(`/api/paper-trading?mode=${mode}&refresh=${refresh}`);
                     const json = await res.json();
                     setPortfolioByMode(mode, json);
                 } catch (e) {
@@ -5443,7 +5443,7 @@
                             <VolStraddleView
                                 data={volStraddleData}
                                 loading={loadingVolStraddle}
-                                onRefresh={() => fetchVolStraddle(false)}
+                                onRefresh={() => fetchVolStraddle(false, true)}
                                 onAutoEnter={handleAutoEnterVolStraddle}
                                 onChangeTarget={handleChangeVolStraddleTarget}
                                 onCloseLeg={handleCloseVolStraddleLeg}
@@ -5453,7 +5453,7 @@
                             <StFlip20View
                                 data={stFlip20Data}
                                 loading={loadingStFlip20}
-                                onRefresh={() => fetchStFlip20(false)}
+                                onRefresh={() => fetchStFlip20(false, true)}
                                 onReroll={handleRerollStFlip20}
                                 onChangeInterval={handleIntervalStFlip20}
                                 onCloseTrade={handleCloseStFlip20}
@@ -5695,7 +5695,7 @@
                                 mode="fno"
                                 data={fnoPaperPortfolio}
                                 loading={loadingPaper}
-                                onRefresh={() => fetchPaperPortfolio('fno')}
+                                onRefresh={() => fetchPaperPortfolio('fno', false, true)}
                                 onAutoPick={() => handleAutoPickPaper('fno')}
                                 onUpdateQty={(id, opts) => handleUpdatePaperQty('fno', id, opts)}
                                 onCloseTrade={(id) => handleClosePaperTrade('fno', id)}
@@ -5706,7 +5706,7 @@
                                 mode="options"
                                 data={optionsPaperPortfolio}
                                 loading={loadingPaper}
-                                onRefresh={() => fetchPaperPortfolio('options')}
+                                onRefresh={() => fetchPaperPortfolio('options', false, true)}
                                 onAutoPick={() => handleAutoPickPaper('options')}
                                 onUpdateQty={(id, opts) => handleUpdatePaperQty('options', id, opts)}
                                 onCloseTrade={(id) => handleClosePaperTrade('options', id)}
@@ -5717,7 +5717,7 @@
                                 mode="stock"
                                 data={stockPaperPortfolio}
                                 loading={loadingPaper}
-                                onRefresh={() => fetchPaperPortfolio('stock')}
+                                onRefresh={() => fetchPaperPortfolio('stock', false, true)}
                                 onAutoPick={() => handleAutoPickPaper('stock')}
                                 onUpdateQty={(id, opts) => handleUpdatePaperQty('stock', id, opts)}
                                 onCloseTrade={(id) => handleClosePaperTrade('stock', id)}
@@ -5727,7 +5727,7 @@
                             <VolStraddleView
                                 data={volStraddleData}
                                 loading={loadingVolStraddle}
-                                onRefresh={() => fetchVolStraddle(false)}
+                                onRefresh={() => fetchVolStraddle(false, true)}
                                 onAutoEnter={handleAutoEnterVolStraddle}
                                 onChangeTarget={handleChangeVolStraddleTarget}
                                 onCloseLeg={handleCloseVolStraddleLeg}
@@ -5737,7 +5737,7 @@
                             <StFlip20View
                                 data={stFlip20Data}
                                 loading={loadingStFlip20}
-                                onRefresh={() => fetchStFlip20(false)}
+                                onRefresh={() => fetchStFlip20(false, true)}
                                 onReroll={handleRerollStFlip20}
                                 onChangeInterval={handleIntervalStFlip20}
                                 onCloseTrade={handleCloseStFlip20}

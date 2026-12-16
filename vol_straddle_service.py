@@ -173,21 +173,22 @@ def _find_atm_ce_pe(symbol: str, spot_price: float) -> Optional[Dict[str, Any]]:
     if live_spot <= 0:
         return None
 
-    # Search ATM and adjacent strikes to ensure BOTH CE and PE have real live LTP > 0
+    # Search ATM and adjacent strikes to ensure BOTH CE and PE have real live LTP >= 5.0 (or > 0 if cheap stock)
     sorted_strikes = sorted(strikes, key=lambda k: abs(k - live_spot))
-    for k in sorted_strikes[:3]:
-        row = rows_by_strike.get(k) or {}
-        ce_ltp = float((row.get("CE") or {}).get("lastPrice") or 0.0)
-        pe_ltp = float((row.get("PE") or {}).get("lastPrice") or 0.0)
-        if ce_ltp > 0 and pe_ltp > 0:
-            return {
-                "strike": int(k) if float(k).is_integer() else k,
-                "expiry": oc.get("expiry") or "",
-                "spot": round(live_spot, 2),
-                "ce_ltp": round(ce_ltp, 2),
-                "pe_ltp": round(pe_ltp, 2),
-                "rows_by_strike": rows_by_strike,
-            }
+    for min_ltp in (5.0, 1.0):
+        for k in sorted_strikes[:3]:
+            row = rows_by_strike.get(k) or {}
+            ce_ltp = float((row.get("CE") or {}).get("lastPrice") or 0.0)
+            pe_ltp = float((row.get("PE") or {}).get("lastPrice") or 0.0)
+            if ce_ltp >= min_ltp and pe_ltp >= min_ltp:
+                return {
+                    "strike": int(k) if float(k).is_integer() else k,
+                    "expiry": oc.get("expiry") or "",
+                    "spot": round(live_spot, 2),
+                    "ce_ltp": round(ce_ltp, 2),
+                    "pe_ltp": round(pe_ltp, 2),
+                    "rows_by_strike": rows_by_strike,
+                }
     return None
 
 
@@ -330,12 +331,19 @@ def refresh_and_monitor_vol_straddles() -> None:
         (now_ist.hour == 15 and now_ist.minute >= 20) or now_ist.hour >= 16
     )
 
+    active_syms = list({st["symbol"] for st in store["straddles"] if st.get("status") != "CLOSED"})
+    oc_map: Dict[str, Dict[str, Any]] = {}
+    if active_syms:
+        with ThreadPoolExecutor(max_workers=min(5, len(active_syms))) as ex:
+            for sym_i, oc_i in zip(active_syms, ex.map(fetch_live_nse_option_chain, active_syms)):
+                oc_map[sym_i] = oc_i or {}
+
     changed = False
     for st in store["straddles"]:
         if st.get("status") == "CLOSED":
             continue
         sym = st["symbol"]
-        oc = fetch_live_nse_option_chain(sym)
+        oc = oc_map.get(sym) or {}
         rows = oc.get("rows_by_strike") or {}
         live_spot = float(oc.get("underlying_value") or 0.0)
         if live_spot > 0:
@@ -363,6 +371,15 @@ def refresh_and_monitor_vol_straddles() -> None:
         if ce["status"] == "OPEN" and pe["status"] == "OPEN" and st["net_pnl_pct"] >= tgt:
             _close_leg(ce, "AUTO_COMBINED_TARGET")
             _close_leg(pe, "AUTO_COMBINED_TARGET")
+            _compute_straddle_totals(st)
+            changed = True
+            continue
+
+        # 1b. Dead-flat theta bleed guard: if after 12:30 PM neither leg hit target and combined net P&L <= -15%, exit both
+        is_afternoon = (now_ist.weekday() < 5) and (now_ist.hour > 12 or (now_ist.hour == 12 and now_ist.minute >= 30))
+        if is_afternoon and ce["status"] == "OPEN" and pe["status"] == "OPEN" and st["net_pnl_pct"] <= -15.0:
+            _close_leg(ce, "AUTO_THETA_BLEED_EXIT")
+            _close_leg(pe, "AUTO_THETA_BLEED_EXIT")
             _compute_straddle_totals(st)
             changed = True
             continue

@@ -20,45 +20,51 @@ LIQUID_FNO_FALLBACK = ["RELIANCE", "SBIN", "ICICIBANK", "AXISBANK", "INFY"]
 
 def _pick_best_5_trending_fno() -> tuple[List[str], Dict[str, Any]]:
     """
-    Selects the Top 5 F&O stocks where Supertrend works best:
-      - High trend strength (ADX >= 22 on 1H) so flips follow through instead of chopping
-      - Active volume (vol_ratio >= 1.1x) for tight option spreads
-      - Clean ATR/SL distance (0.8% <= sl_dist_pct <= 4.5%)
+    Selects the Top 5 F&O stocks with the HIGHEST probability of flipping/breaking
+    Supertrend in EITHER direction (like PIIND):
+      - Coiled tight near the Supertrend boundary (0.15% <= sl_dist_pct <= 2.2%) or freshly flipped
+      - Active institutional volume (vol_ratio >= 1.15x) + trend energy (ADX >= 18)
     """
     try:
         scan = scan_swing_supertrend_218(interval="1h", force_refresh=False, universe="fno")
         items = scan.get("items") or []
-        good = [
+        coiled = [
             x for x in items
-            if float(x.get("adx") or 0.0) >= 22.0
-            and float(x.get("vol_ratio") or 0.0) >= 1.1
-            and 0.8 <= float(x.get("sl_dist_pct") or 0.0) <= 4.5
+            if float(x.get("vol_ratio") or 0.0) >= 1.15
+            and float(x.get("adx") or 0.0) >= 18.0
+            and (x.get("flipped") or 0.15 <= float(x.get("sl_dist_pct") or 99.0) <= 2.2)
         ]
-        if len(good) < 5:
-            good = [x for x in items if float(x.get("adx") or 0.0) >= 20.0]
-        good.sort(
-            key=lambda x: (
-                float(x.get("score") or 0.0),
-                float(x.get("adx") or 0.0),
-                float(x.get("vol_ratio") or 0.0),
-            ),
-            reverse=True,
-        )
-        top5 = good[:5]
+        if len(coiled) < 5:
+            coiled = [
+                x for x in items
+                if float(x.get("vol_ratio") or 0.0) >= 1.0
+                and 0.1 <= float(x.get("sl_dist_pct") or 99.0) <= 3.0
+            ]
+
+        def _flip_readiness(x: Dict[str, Any]) -> float:
+            dist = min(3.0, float(x.get("sl_dist_pct") or 3.0))
+            vol_r = min(4.0, float(x.get("vol_ratio") or 1.0))
+            adx_v = min(45.0, float(x.get("adx") or 15.0))
+            flip_bonus = 30.0 if x.get("flipped") else 0.0
+            return flip_bonus + (3.0 - dist) * 18.0 + vol_r * 12.0 + adx_v * 0.4
+
+        coiled.sort(key=_flip_readiness, reverse=True)
+        top5 = coiled[:5]
         if len(top5) == 5:
             syms = [x["symbol"] for x in top5]
             meta = {
                 x["symbol"]: {
                     "adx": x.get("adx"),
                     "vol_ratio": x.get("vol_ratio"),
-                    "score": x.get("score"),
-                    "ema200_aligned": x.get("ema200_aligned"),
+                    "sl_dist_pct": x.get("sl_dist_pct"),
+                    "flipped": x.get("flipped"),
+                    "score": round(_flip_readiness(x), 1),
                 }
                 for x in top5
             }
             return syms, meta
     except Exception as e:
-        print(f"[StFlip20] Best-5 trending selector fallback: {e}")
+        print(f"[StFlip20] Near-flip selector fallback: {e}")
     return list(LIQUID_FNO_FALLBACK), {}
 
 
@@ -182,7 +188,7 @@ def _analyze_st_fractal3_macd(symbol: str, interval: str = "5m", range_str: str 
         # Primary: Official NSE candles from Upstox v2
         try:
             from upstox_client import get_upstox_candles
-            days_map = {"5m": 10, "15m": 15, "1h": 45}
+            days_map = {"1m": 3, "5m": 10, "15m": 15, "1h": 45}
             u_bars = get_upstox_candles(symbol.strip().upper(), interval=interval, days=days_map.get(interval, 12))
             if len(u_bars) >= 55:
                 dts = [b["dt"] for b in u_bars]
@@ -243,6 +249,7 @@ def _analyze_st_fractal3_macd(symbol: str, interval: str = "5m", range_str: str 
         ema50 = _ema_series(c_c, 50)[-1]
         avg_v = sum(v_c[-21:-1]) / 20.0
         vol_ratio = round((v_c[-1] / avg_v) if avg_v > 0 else 1.0, 2)
+        prev_vol_ratio = round((v_c[-2] / avg_v) if avg_v > 0 else 1.0, 2)
 
         # MACD(12, 26, 9)
         ema12_s = _ema_series(c_c, 12)
@@ -253,11 +260,42 @@ def _analyze_st_fractal3_macd(symbol: str, interval: str = "5m", range_str: str 
         prev_hist = macd_line[-2] - sig_line[-2]
         macd_state = ("DARK_GREEN" if hist >= prev_hist else "LIGHT_GREEN") if hist > 0 else ("DARK_RED" if hist <= prev_hist else "LIGHT_RED")
 
-        last_c, prev_c = c_c[-1], c_c[-2]
-        bull_now = st72["signal"] == "BUY" and st103["signal"] == "BUY" and last_c > vwap_now and ema20 > ema50
-        bull_prev = prev_st72["signal"] == "BUY" and prev_st103["signal"] == "BUY" and prev_c > vwap_prev
-        bear_now = st72["signal"] == "SELL" and st103["signal"] == "SELL" and last_c < vwap_now and ema20 < ema50
-        bear_prev = prev_st72["signal"] == "SELL" and prev_st103["signal"] == "SELL" and prev_c < vwap_prev
+        # Fractal(3): bar i is fractal high if h[i] >= max(h[i-3:i+4]); fractal low if l[i] <= min(l[i-3:i+4])
+        last_frac_high = None
+        last_frac_low = None
+        for i in range(3, len(h_c) - 3):
+            if h_c[i] >= max(h_c[i - 3 : i + 4]):
+                last_frac_high = h_c[i]
+            if l_c[i] <= min(l_c[i - 3 : i + 4]):
+                last_frac_low = l_c[i]
+
+        # Check last 2 closed bars so a poll never misses a flip
+        last_c, prev_c, prev2_c = c_c[-1], c_c[-2], c_c[-3]
+        prev2_st72 = calculate_supertrend(h_c[:-2], l_c[:-2], c_c[:-2], period=7, multiplier=2.0)
+        prev2_st103 = calculate_supertrend(h_c[:-2], l_c[:-2], c_c[:-2], period=10, multiplier=3.0)
+        vwap_prev2 = vwap_vals[-3]
+
+        if interval == "1m":
+            # 1m Supertrend(10,3) + Fractal(3) breakout + VWAP alignment
+            frac_bull_now = (last_frac_high is not None) and (last_c > last_frac_high)
+            frac_bull_prev = (last_frac_high is not None) and (prev_c > last_frac_high)
+            frac_bear_now = (last_frac_low is not None) and (last_c < last_frac_low)
+            frac_bear_prev = (last_frac_low is not None) and (prev_c < last_frac_low)
+            bull_now = st103["signal"] == "BUY" and frac_bull_now and last_c > vwap_now
+            bull_prev = prev_st103["signal"] == "BUY" and frac_bull_prev and prev_c > vwap_prev
+            bear_now = st103["signal"] == "SELL" and frac_bear_now and last_c < vwap_now
+            bear_prev = prev_st103["signal"] == "SELL" and frac_bear_prev and prev_c < vwap_prev
+            bull_fresh = bull_now and (not bull_prev or prev_st103["signal"] != "BUY")
+            bear_fresh = bear_now and (not bear_prev or prev_st103["signal"] != "SELL")
+        else:
+            bull_now = st72["signal"] == "BUY" and st103["signal"] == "BUY" and last_c > vwap_now and ema20 > ema50
+            bull_prev = prev_st72["signal"] == "BUY" and prev_st103["signal"] == "BUY" and prev_c > vwap_prev
+            bull_prev2 = prev2_st72["signal"] == "BUY" and prev2_st103["signal"] == "BUY" and prev2_c > vwap_prev2
+            bear_now = st72["signal"] == "SELL" and st103["signal"] == "SELL" and last_c < vwap_now and ema20 < ema50
+            bear_prev = prev_st72["signal"] == "SELL" and prev_st103["signal"] == "SELL" and prev_c < vwap_prev
+            bear_prev2 = prev2_st72["signal"] == "SELL" and prev2_st103["signal"] == "SELL" and prev2_c < vwap_prev2
+            bull_fresh = bull_now and ((not bull_prev and vol_ratio >= 1.15) or (bull_prev and not bull_prev2 and prev_vol_ratio >= 1.15))
+            bear_fresh = bear_now and ((not bear_prev and vol_ratio >= 1.15) or (bear_prev and not bear_prev2 and prev_vol_ratio >= 1.15))
 
         cmp = round(float(cmp_override or closes[-1]), 2)
         return {
@@ -268,12 +306,14 @@ def _analyze_st_fractal3_macd(symbol: str, interval: str = "5m", range_str: str 
             "st72_signal": st72["signal"],
             "supertrend_level": st103["level"],
             "st72_level": st72["level"],
+            "fractal_high": round(last_frac_high, 2) if last_frac_high is not None else None,
+            "fractal_low": round(last_frac_low, 2) if last_frac_low is not None else None,
             "vwap": round(vwap_now, 2),
             "ema20": round(ema20, 2),
             "ema50": round(ema50, 2),
             "vol_ratio": vol_ratio,
-            "bull_entry": bull_now and (not bull_prev) and vol_ratio >= 1.5,
-            "bear_entry": bear_now and (not bear_prev) and vol_ratio >= 1.5,
+            "bull_entry": bull_fresh,
+            "bear_entry": bear_fresh,
             "rsi": calculate_rsi(c_c, period=14),
             "macd_hist": round(hist, 3),
             "macd_state": macd_state,
@@ -290,7 +330,7 @@ def scan_and_process_st_flip_20() -> Dict[str, Any]:
     store = _load_store()
     symbols = store["symbols"]
     iv = store.get("interval", "5m")
-    rng = "5d" if iv in ("5m", "15m") else "1mo"
+    rng = "1d" if iv == "1m" else ("5d" if iv in ("5m", "15m") else "1mo")
     max_trades = int(store.get("max_trades", MAX_TRADES))
 
     with ThreadPoolExecutor(max_workers=5) as ex:
@@ -302,8 +342,16 @@ def scan_and_process_st_flip_20() -> Dict[str, Any]:
     in_entry_window = (now_ist.weekday() < 5) and (9 * 60 + 30 <= mins <= 14 * 60 + 45)
     is_eod = (now_ist.weekday() < 5) and (mins >= 15 * 60 + 20)
 
-    last_states = store.setdefault("last_states", {})
+    # Auto-fallback to 1m Supertrend + Fractal 3 if 5m has 0 trades after 10:30 AM
     trades = store["trades"]
+    if iv == "5m" and len(trades) == 0 and in_entry_window and mins >= (10 * 60 + 30):
+        with ThreadPoolExecutor(max_workers=5) as ex:
+            fb_results = list(ex.map(lambda s: _analyze_st_fractal3_macd(s, interval="1m", range_str="1d"), symbols))
+        if any(r and (r.get("bull_entry") or r.get("bear_entry")) for r in fb_results):
+            st_results = fb_results
+            iv = "1m"
+
+    last_states = store.setdefault("last_states", {})
 
     for tr in trades:
         if tr.get("status") == "OPEN":
@@ -447,7 +495,7 @@ def get_st_flip_20_portfolio(refresh_live: bool = True) -> Dict[str, Any]:
 
 def reroll_5_random_fno_and_reset(interval: Optional[str] = None) -> Dict[str, Any]:
     store = _load_store()
-    iv = interval if interval in ("5m", "15m", "1h") else store.get("interval", "15m")
+    iv = interval if interval in ("1m", "5m", "15m", "1h") else store.get("interval", "5m")
     syms, meta = _pick_best_5_trending_fno()
     new_data = {
         "symbols": syms,
@@ -463,7 +511,7 @@ def reroll_5_random_fno_and_reset(interval: Optional[str] = None) -> Dict[str, A
 
 def set_st_flip_interval(interval: str) -> Dict[str, Any]:
     store = _load_store()
-    if interval in ("5m", "15m", "1h"):
+    if interval in ("1m", "5m", "15m", "1h"):
         store["interval"] = interval
         _save_store(store)
     return scan_and_process_st_flip_20()
