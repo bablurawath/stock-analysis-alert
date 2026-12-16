@@ -971,3 +971,78 @@ def broadcast_cash_supertrend_alerts(force: bool = False, interval: str = "15m")
     if sent_count > 0:
         return {"status": "SUCCESS", "sent_count": sent_count}
     return {"status": "FAILED", "message": "Failed to send Mid/Smallcap Telegram alert(s)."}
+
+
+def broadcast_rvnl_watch_alerts() -> None:
+    """
+    Special 2-day (2026-12-16 & 2026-12-17) RVNL Telegram price/trend alerts
+    so the user knows exactly when to Average (reclaim >= 183.45 / 15m ST BUY),
+    Book/Exit at Resistance (>= 185.70), or Cut Loss (break <= 181.80).
+    """
+    now_ist = _get_ist_now()
+    today_iso = now_ist.strftime("%Y-%m-%d")
+    if today_iso not in ("2026-12-16", "2026-12-17") or now_ist.weekday() >= 5:
+        return
+    mins = now_ist.hour * 60 + now_ist.minute
+    if mins < (9 * 60 + 16) or mins > (15 * 60 + 25):
+        return
+
+    cmp = 0.0
+    try:
+        from upstox_client import get_access_token, get_batch_quotes
+        if get_access_token():
+            q = (get_batch_quotes(["RVNL"]) or {}).get("RVNL") or {}
+            cmp = float(q.get("current_price") or 0.0)
+    except Exception:
+        pass
+
+    st15 = check_symbol_supertrend_flip("RVNL", interval="15m", range_str="5d")
+    if cmp <= 0 and st15:
+        cmp = float(st15.get("cmp") or 0.0)
+    if cmp <= 0:
+        return
+
+    sent_keys = _load_sent_keys()
+    newly_sent = []
+
+    # 1. Breakdown Danger (below S1 181.86)
+    k_break = f"RVNL_WATCH_{today_iso}_BREAK_181_80"
+    if cmp <= 181.80 and k_break not in sent_keys:
+        msg = (
+            f"🚨 *RVNL EXIT / DANGER ALERT*\n"
+            f"💰 *CMP*: *₹{cmp:,.2f}* broke below S1 (₹181.86)\n"
+            f"📉 Next supports: ₹179.85 (S2) / ₹177.86 (52W Low)\n"
+            f"⚠️ _Avoid averaging here — protect capital / exit on weak bounce._\n"
+            f"🕒 _{now_ist.strftime('%d-%m-%Y %I:%M %p IST')}_"
+        )
+        if send_telegram_alert(msg):
+            newly_sent.append(k_break)
+
+    # 2. Average / Reversal Trigger (15m ST BUY or reclaim >= 183.45)
+    k_avg = f"RVNL_WATCH_{today_iso}_AVG_183_45"
+    st15_buy = bool(st15 and st15.get("signal") == "BUY")
+    if (cmp >= 183.45 or st15_buy) and k_avg not in sent_keys:
+        msg = (
+            f"🟢 *RVNL AVERAGE / REVERSAL TRIGGER*\n"
+            f"💰 *CMP*: *₹{cmp:,.2f}* | 15m ST: *{st15.get('signal', '—') if st15 else '—'}*\n"
+            f"🎯 Reclaimed ₹183.41+ Pivot/ST zone — momentum turning up toward *₹185.70 – ₹186.00*\n"
+            f"✅ _Safe zone to average or hold with SL below ₹181.80._\n"
+            f"🕒 _{now_ist.strftime('%d-%m-%Y %I:%M %p IST')}_"
+        )
+        if send_telegram_alert(msg):
+            newly_sent.append(k_avg)
+
+    # 3. Target / Resistance Exit (>= 185.70)
+    k_tgt = f"RVNL_WATCH_{today_iso}_EXIT_185_70"
+    if cmp >= 185.70 and k_tgt not in sent_keys:
+        msg = (
+            f"🎯 *RVNL RESISTANCE / BOOK PROFIT ALERT*\n"
+            f"💰 *CMP*: *₹{cmp:,.2f}* reached 1H Supertrend / R1 wall (₹185.73 – ₹186.02)\n"
+            f"🛑 _Ideal zone to EXIT / book profit into resistance!_\n"
+            f"🕒 _{now_ist.strftime('%d-%m-%Y %I:%M %p IST')}_"
+        )
+        if send_telegram_alert(msg):
+            newly_sent.append(k_tgt)
+
+    if newly_sent:
+        _mark_sent_keys(newly_sent)

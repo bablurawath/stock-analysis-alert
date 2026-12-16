@@ -74,7 +74,8 @@ from supertrend_scanner import (
     broadcast_index_5m_supertrend_alerts,
     broadcast_cash_supertrend_alerts,
     scan_swing_supertrend_218,
-    broadcast_swing_supertrend_alerts
+    broadcast_swing_supertrend_alerts,
+    broadcast_rvnl_watch_alerts,
 )
 from vol_straddle_service import (
     auto_enter_vol_straddles,
@@ -212,6 +213,7 @@ def paper_monitor_worker():
                     ensure_opening_vol_straddles_for_today()
                     refresh_and_monitor_vol_straddles()
                     scan_and_process_st_flip_20()
+                    broadcast_rvnl_watch_alerts()
         except Exception as e:
             print(f"[Paper Monitor Error] {e}")
         time.sleep(30)
