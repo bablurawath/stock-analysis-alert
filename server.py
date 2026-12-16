@@ -405,8 +405,8 @@ def api_broadcast_supertrend_swing(force: bool = False, interval: str = "1h", un
     return JSONResponse(content=res)
 
 @app.get("/api/paper-trading")
-def api_paper_trading(mode: str = "fno", refresh: bool = False):
-    data = get_paper_portfolio(mode=mode, auto_create=refresh)
+def api_paper_trading(mode: str = "fno", refresh: bool = False, all_days: bool = False):
+    data = get_paper_portfolio(mode=mode, auto_create=refresh, refresh_live=refresh, today_only=not all_days)
     return JSONResponse(content=data)
 
 @app.post("/api/paper-trading/auto-pick")

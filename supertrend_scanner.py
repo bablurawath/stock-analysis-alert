@@ -742,6 +742,9 @@ def _analyze_swing_symbol(symbol: str, interval: str = "1h") -> Optional[Dict[st
         return None
 
 
+_SWING_REFRESHING = set()
+
+
 def scan_swing_supertrend_218(interval: str = "1h", force_refresh: bool = False, universe: str = "fno") -> Dict[str, Any]:
     """
     Scans NSE F&O (218), NIFTY Smallcap 100, or Both on 1h or 1d candles for backtested
@@ -756,8 +759,15 @@ def scan_swing_supertrend_218(interval: str = "1h", force_refresh: bool = False,
     now_ts = time.time()
     if not force_refresh and cache_key in _SWING_CACHE:
         c_ts, c_data = _SWING_CACHE[cache_key]
-        if now_ts - c_ts < ttl:
-            return c_data
+        if now_ts - c_ts >= ttl and cache_key not in _SWING_REFRESHING:
+            _SWING_REFRESHING.add(cache_key)
+            def _bg_swing_refresh():
+                try:
+                    scan_swing_supertrend_218(interval=iv, force_refresh=True, universe=uni)
+                finally:
+                    _SWING_REFRESHING.discard(cache_key)
+            threading.Thread(target=_bg_swing_refresh, daemon=True).start()
+        return c_data
 
     refresh_live_nse_fno_symbols()
     sc100 = set(get_nifty_smallcap_100_symbols())

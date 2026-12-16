@@ -1354,7 +1354,7 @@ def auto_pick_and_buy_top5(mode: str = "fno", force_refresh: bool = True) -> Dic
         existing_bucket = store.get(mode) or _empty_bucket()
         existing_today: List[Dict[str, Any]] = [
             t for t in existing_bucket.get("trades", [])
-            if t.get("trade_date") == session_date or t.get("status") == "OPEN"
+            if t.get("trade_date") == session_date
         ]
         if len(existing_today) >= 5:
             return get_paper_portfolio(mode=mode, auto_create=False)
@@ -1367,7 +1367,7 @@ def auto_pick_and_buy_top5(mode: str = "fno", force_refresh: bool = True) -> Dic
         existing_bucket = store.get(mode) or _empty_bucket()
         existing_today = [
             t for t in existing_bucket.get("trades", [])
-            if t.get("trade_date") == session_date or t.get("status") == "OPEN"
+            if t.get("trade_date") == session_date
         ]
         if len(existing_today) >= 5:
             return get_paper_portfolio(mode=mode, auto_create=False)
@@ -1410,7 +1410,7 @@ def auto_pick_and_buy_top5(mode: str = "fno", force_refresh: bool = True) -> Dic
         existing_bucket = store.get(mode) or _empty_bucket()
         existing_today = [
             t for t in existing_bucket.get("trades", [])
-            if t.get("trade_date") == session_date or t.get("status") == "OPEN"
+            if t.get("trade_date") == session_date
         ]
         existing_syms = {t.get("symbol") for t in existing_today}
         existing_syms.update(
@@ -1436,7 +1436,12 @@ def auto_pick_and_buy_top5(mode: str = "fno", force_refresh: bool = True) -> Dic
     return get_paper_portfolio(mode=mode, auto_create=False)
 
 
-def get_paper_portfolio(mode: str = "fno", auto_create: bool = True) -> Dict[str, Any]:
+def get_paper_portfolio(
+    mode: str = "fno",
+    auto_create: bool = True,
+    refresh_live: bool = True,
+    today_only: bool = True,
+) -> Dict[str, Any]:
     """Returns the paper trading portfolio with live MTM P&L for the requested mode ('fno', 'options', or 'stock')."""
     mode = _normalize_mode(mode)
     now_ist = get_ist_now()
@@ -1459,7 +1464,7 @@ def get_paper_portfolio(mode: str = "fno", auto_create: bool = True) -> Dict[str
     active_symbols = list({t["symbol"] for t in trades if t.get("status") in ("OPEN", "PENDING_OPEN")})
     live_map: Dict[str, Dict[str, float]] = {}
     live_oc_map: Dict[str, Dict[str, Any]] = {}
-    if active_symbols:
+    if refresh_live and active_symbols:
         # Pre-warm price cache with a single Upstox batch call during market hours
         if market.get("is_open"):
             try:
@@ -1490,7 +1495,7 @@ def get_paper_portfolio(mode: str = "fno", auto_create: bool = True) -> Dict[str
 
     # After 09:30 AM IST (once 15-min opening range settles), activate PENDING_OPEN trades
     # ONLY if price confirms vs 09:15 open (LONG/CE >= open, SHORT/PE <= open).
-    if market.get("is_open") and not market.get("is_opening_window"):
+    if refresh_live and market.get("is_open") and not market.get("is_opening_window"):
         with _PAPER_STORE_LOCK:
             store = _load_paper_store()
             bucket = store.get(mode) or _empty_bucket()
@@ -1583,7 +1588,7 @@ def get_paper_portfolio(mode: str = "fno", auto_create: bool = True) -> Dict[str
     enriched_trades = [_enrich_live_pnl(t, live_map, live_oc_map=live_oc_map) for t in trades]
 
     # Auto Stop-Loss, Trailing Profit Lock, Wrong-Direction Trend Exit, Target & EOD Square-Off
-    if market.get("is_open"):
+    if refresh_live and market.get("is_open"):
         if mode == "options":
             sl_pct, tgt_pct = -20.0, 60.0
         elif mode == "fno":
@@ -1732,34 +1737,37 @@ def get_paper_portfolio(mode: str = "fno", auto_create: bool = True) -> Dict[str
             seen_closed_ids.add(tid)
         deduped_closed.append(t)
 
+    # Default to Today's trades for clean Today Profit & Loss visibility
+    view_trades = [t for t in enriched_trades if t.get("trade_date") == session_date] if today_only else enriched_trades
     enriched_closed = [_enrich_live_pnl(t, {}) for t in deduped_closed]
     today_closed = [t for t in enriched_closed if t.get("trade_date") == session_date]
 
-    unrealized_pnl = round(sum(t["pnl"] for t in enriched_trades if t.get("status") == "OPEN"), 2)
+    unrealized_pnl = round(sum(t["pnl"] for t in view_trades if t.get("status") == "OPEN"), 2)
     realized_pnl = round(sum(t["pnl"] for t in today_closed), 2)
     total_pnl = round(unrealized_pnl + realized_pnl, 2)
-    total_margin = round(sum(t.get("est_margin", 0.0) for t in enriched_trades if t.get("status") in ("OPEN", "PENDING_OPEN")), 2)
-    total_notional = round(sum(t.get("notional_value", 0.0) for t in enriched_trades if t.get("status") in ("OPEN", "PENDING_OPEN")), 2)
+    total_margin = round(sum(t.get("est_margin", 0.0) for t in view_trades if t.get("status") in ("OPEN", "PENDING_OPEN")), 2)
+    total_notional = round(sum(t.get("notional_value", 0.0) for t in view_trades if t.get("status") in ("OPEN", "PENDING_OPEN")), 2)
     # Include closed margin from today if all today's trades are closed so ROI% stays meaningful
     today_closed_margin = round(sum(t.get("est_margin", 0.0) for t in today_closed), 2)
     roi_denom = total_margin if total_margin > 0 else today_closed_margin
     margin_roi_pct = round((total_pnl / roi_denom) * 100, 2) if roi_denom > 0 else 0.0
 
-    wins = sum(1 for t in enriched_trades if t.get("status") != "PENDING_OPEN" and t["pnl"] > 0)
-    losses = sum(1 for t in enriched_trades if t.get("status") != "PENDING_OPEN" and t["pnl"] < 0)
+    wins = sum(1 for t in view_trades if t.get("status") != "PENDING_OPEN" and t["pnl"] > 0)
+    losses = sum(1 for t in view_trades if t.get("status") != "PENDING_OPEN" and t["pnl"] < 0)
 
-    _sync_history_if_needed(mode, enriched_trades + enriched_closed, force=False)
+    if refresh_live:
+        _sync_history_if_needed(mode, enriched_trades + enriched_closed, force=False)
 
     return {
         "status": "OK",
         "mode": mode,
         "market_status": market,
-        "trade_date": bucket.get("trade_date") or session_date,
+        "trade_date": session_date,
         "updated_at": now_ist.strftime("%d-%m-%Y %I:%M:%S %p IST"),
         "summary": {
-            "active_count": sum(1 for t in enriched_trades if t.get("status") == "OPEN"),
-            "pending_count": sum(1 for t in enriched_trades if t.get("status") == "PENDING_OPEN"),
-            "total_count": len(enriched_trades),
+            "active_count": sum(1 for t in view_trades if t.get("status") == "OPEN"),
+            "pending_count": sum(1 for t in view_trades if t.get("status") == "PENDING_OPEN"),
+            "total_count": len(view_trades),
             "unrealized_pnl": unrealized_pnl,
             "realized_pnl": realized_pnl,
             "total_pnl": total_pnl,
@@ -1769,7 +1777,7 @@ def get_paper_portfolio(mode: str = "fno", auto_create: bool = True) -> Dict[str
             "wins": wins,
             "losses": losses,
         },
-        "trades": enriched_trades,
+        "trades": view_trades,
         "closed_trades": today_closed[::-1],
     }
 
