@@ -1603,10 +1603,17 @@ def get_paper_portfolio(
         nifty_open_chg = ((nifty_cmp - nifty_open) / nifty_open * 100.0) if (nifty_open > 0 and nifty_cmp > 0) else 0.0
         auto_closed_any = False
         peak_updated_any = False
+        price_updated_any = False
         for idx, et in enumerate(enriched_trades):
             if et.get("status") != "OPEN":
                 continue
             orig = trades[idx]
+            live_px = float(et.get("current_price") or 0.0)
+            if live_px > 0 and round(live_px, 2) != round(float(orig.get("current_price") or 0.0), 2):
+                orig["current_price"] = round(live_px, 2)
+                if et.get("spot_current"):
+                    orig["spot_current"] = et["spot_current"]
+                price_updated_any = True
             p_pct = float(et.get("pnl_pct") or 0.0)
             prev_peak = float(orig.get("peak_pnl_pct") or p_pct)
             peak_pct = max(prev_peak, p_pct)
@@ -1720,11 +1727,29 @@ def get_paper_portfolio(
                 et.update(orig)
                 et["pnl"] = orig["realized_pnl"]
                 auto_closed_any = True
-        if auto_closed_any or peak_updated_any:
+        if auto_closed_any or peak_updated_any or price_updated_any:
             with _PAPER_STORE_LOCK:
                 latest_store = _load_paper_store()
                 latest_store[mode]["trades"] = trades
                 latest_store[mode]["closed_trades"] = closed_trades
+                _save_paper_store(latest_store)
+    elif refresh_live and enriched_trades:
+        # Even after market close, persist latest closing prices when explicitly refreshed
+        price_updated_any = False
+        for idx, et in enumerate(enriched_trades):
+            if et.get("status") != "OPEN":
+                continue
+            orig = trades[idx]
+            live_px = float(et.get("current_price") or 0.0)
+            if live_px > 0 and round(live_px, 2) != round(float(orig.get("current_price") or 0.0), 2):
+                orig["current_price"] = round(live_px, 2)
+                if et.get("spot_current"):
+                    orig["spot_current"] = et["spot_current"]
+                price_updated_any = True
+        if price_updated_any:
+            with _PAPER_STORE_LOCK:
+                latest_store = _load_paper_store()
+                latest_store[mode]["trades"] = trades
                 _save_paper_store(latest_store)
 
     # Deduplicate closed_trades by id and compute Realized/Total P&L strictly for today's session_date
