@@ -1465,6 +1465,17 @@ def get_paper_portfolio(
     active_symbols = list({t["symbol"] for t in trades if t.get("status") in ("OPEN", "PENDING_OPEN")})
     live_map: Dict[str, Dict[str, float]] = {}
     live_oc_map: Dict[str, Dict[str, Any]] = {}
+    # Fast-path: even when refresh_live=False, if market is open and any OPEN trade still has entry==current (0.00)
+    # or PENDING_OPEN is past 11:30 AM, run a single fast Upstox batch quote (<0.5s) to sync prices & expire stale queue.
+    if not refresh_live and market.get("is_open") and active_symbols:
+        needs_fast_sync = any(
+            (t.get("status") == "OPEN" and round(float(t.get("current_price") or 0.0), 2) == round(float(t.get("entry_price") or 0.0), 2))
+            or (t.get("status") == "PENDING_OPEN" and (now_ist.hour > 11 or (now_ist.hour == 11 and now_ist.minute >= 30)))
+            for t in trades
+        )
+        if needs_fast_sync:
+            refresh_live = True
+
     if refresh_live and active_symbols:
         # Pre-warm price cache with a single Upstox batch call during market hours
         if market.get("is_open"):
@@ -1604,6 +1615,30 @@ def get_paper_portfolio(
         auto_closed_any = False
         peak_updated_any = False
         price_updated_any = False
+
+        # Pre-fetch 15m Supertrend in parallel ONLY for OPEN trades that qualify for red-reversal or profit-reversal
+        st15_map: Dict[str, Any] = {}
+        st15_needed = []
+        if now_ist.hour >= 10:
+            for idx, et in enumerate(enriched_trades):
+                if et.get("status") != "OPEN":
+                    continue
+                p_pct_chk = float(et.get("pnl_pct") or 0.0)
+                red_chk = -12.0 if mode == "options" else (-0.8 if mode == "fno" else -1.2)
+                prof_chk = 6.0 if mode == "options" else 0.40
+                if p_pct_chk <= red_chk or p_pct_chk >= prof_chk:
+                    s_chk = trades[idx].get("symbol", "")
+                    if s_chk and s_chk not in st15_needed:
+                        st15_needed.append(s_chk)
+        if st15_needed:
+            try:
+                from supertrend_scanner import check_symbol_supertrend_flip
+                with ThreadPoolExecutor(max_workers=min(5, len(st15_needed))) as ex:
+                    for s_k, st_v in zip(st15_needed, ex.map(lambda x: check_symbol_supertrend_flip(x, interval="15m", range_str="5d"), st15_needed)):
+                        st15_map[s_k] = st_v
+            except Exception:
+                pass
+
         for idx, et in enumerate(enriched_trades):
             if et.get("status") != "OPEN":
                 continue
@@ -1672,32 +1707,24 @@ def get_paper_portfolio(
             # Red-trade 15m Supertrend reversal guard (after 10:00 AM): cut losing trades when 15m trend flips against them
             red_thresh = -12.0 if mode == "options" else (-0.8 if mode == "fno" else -1.2)
             if not trend_exit_hit and p_pct <= red_thresh and now_ist.hour >= 10:
-                try:
-                    from supertrend_scanner import check_symbol_supertrend_flip
-                    st15_red = check_symbol_supertrend_flip(orig.get("symbol", ""), interval="15m", range_str="5d")
-                    if st15_red:
-                        sig15_red = st15_red.get("signal", "")
-                        is_bear_trade = (orig.get("option_type") == "PE") if mode == "options" else (orig.get("side") == "SHORT")
-                        if (not is_bear_trade and sig15_red == "SELL") or (is_bear_trade and sig15_red == "BUY"):
-                            trend_exit_hit = True
-                except Exception:
-                    pass
+                st15_red = st15_map.get(orig.get("symbol", ""))
+                if st15_red:
+                    sig15_red = st15_red.get("signal", "")
+                    is_bear_trade = (orig.get("option_type") == "PE") if mode == "options" else (orig.get("side") == "SHORT")
+                    if (not is_bear_trade and sig15_red == "SELL") or (is_bear_trade and sig15_red == "BUY"):
+                        trend_exit_hit = True
 
             # Profit-Reversal Exit: ride strength as long as trend holds; once in profit and 15m Supertrend
             # turns against the trade (into downtrend for LONG/CE, uptrend for SHORT/PE), exit and lock profit.
             profit_reversal_hit = False
             is_in_profit = (p_pct >= 6.0) if mode == "options" else (p_pct >= 0.40)
             if is_in_profit and not (now_ist.hour == 9 and now_ist.minute < 30):
-                try:
-                    from supertrend_scanner import check_symbol_supertrend_flip
-                    st15 = check_symbol_supertrend_flip(orig.get("symbol", ""), interval="15m", range_str="5d")
-                    if st15:
-                        sig15 = st15.get("signal", "")
-                        is_bear_trade = (orig.get("option_type") == "PE") if mode == "options" else (orig.get("side") == "SHORT")
-                        if (not is_bear_trade and sig15 == "SELL") or (is_bear_trade and sig15 == "BUY"):
-                            profit_reversal_hit = True
-                except Exception:
-                    pass
+                st15 = st15_map.get(orig.get("symbol", ""))
+                if st15:
+                    sig15 = st15.get("signal", "")
+                    is_bear_trade = (orig.get("option_type") == "PE") if mode == "options" else (orig.get("side") == "SHORT")
+                    if (not is_bear_trade and sig15 == "SELL") or (is_bear_trade and sig15 == "BUY"):
+                        profit_reversal_hit = True
 
             # Only EOD-square-off losing/flat F&O/Options trades at 15:20; let strong profitable winners ride!
             eod_close_needed = is_eod_squareoff_window and (
