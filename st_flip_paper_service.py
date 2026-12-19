@@ -358,12 +358,13 @@ def scan_and_process_st_flip_20() -> Dict[str, Any]:
     in_entry_window = (now_ist.weekday() < 5) and (9 * 60 + 30 <= mins <= 14 * 60 + 45)
     is_eod = (now_ist.weekday() < 5) and (mins >= 15 * 60 + 20)
 
-    # Auto-fallback to 1m Supertrend + Fractal 3 if 5m has 0 trades after 10:30 AM
+    # Auto-fallback to 1m Supertrend + Fractal 3 if 5m has 0 trades after 10:30 AM (or an open 1m trade is active)
     trades = store["trades"]
-    if iv == "5m" and len(trades) == 0 and in_entry_window and mins >= (10 * 60 + 30):
+    has_open_1m = any(t.get("status") == "OPEN" and t.get("interval") == "1m" for t in trades)
+    if iv == "5m" and (has_open_1m or (len(trades) == 0 and in_entry_window and mins >= (10 * 60 + 30))):
         with ThreadPoolExecutor(max_workers=5) as ex:
             fb_results = list(ex.map(lambda s: _analyze_st_fractal3_macd(s, interval="1m", range_str="1d"), symbols))
-        if any(r and (r.get("bull_entry") or r.get("bear_entry")) for r in fb_results):
+        if has_open_1m or any(r and (r.get("bull_entry") or r.get("bear_entry")) for r in fb_results):
             st_results = fb_results
             iv = "1m"
 
