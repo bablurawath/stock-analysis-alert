@@ -821,6 +821,90 @@ def scan_swing_supertrend_218(interval: str = "1h", force_refresh: bool = False,
     all_flips = [x for x in items if x["flipped"]]
     active_trends = [x for x in items if x["is_a_plus_trend"]]
 
+    # Build intelligent Top 5 Picks using News Catalyst + Delivery % + RSI Momentum + Volume + ADX
+    top5: List[Dict[str, Any]] = []
+    try:
+        pool = [x for x in items if x.get("is_a_plus") or x.get("all_ticks") or x.get("is_a_plus_trend")][:15]
+        if len(pool) < 5:
+            pool = items[:15]
+
+        news_by_sym: Dict[str, Dict[str, Any]] = {}
+        try:
+            from news_catalyst_service import get_high_impact_news_catalysts
+            for nc in get_high_impact_news_catalysts(force_refresh=False, include_case_studies=False):
+                nsym = (nc.get("symbol") or "").strip().upper()
+                if nsym and nsym not in news_by_sym:
+                    news_by_sym[nsym] = nc
+        except Exception:
+            pass
+
+        del_map: Dict[str, float] = {}
+        try:
+            from technicals import get_stock_technicals
+            pool_syms = [x["symbol"] for x in pool]
+            with ThreadPoolExecutor(max_workers=min(8, max(1, len(pool_syms)))) as ex:
+                for s_k, t_k in zip(pool_syms, ex.map(get_stock_technicals, pool_syms)):
+                    if t_k:
+                        del_map[s_k] = float(t_k.get("delivery_pct") or 50.0)
+        except Exception:
+            pass
+
+        scored_top = []
+        for x in pool:
+            sym = x["symbol"]
+            sig = x["signal"]
+            conv = float(x.get("swing_score") or 0.0)
+            reasons = []
+            if x.get("is_a_plus"):
+                reasons.append("Fresh A+ Flip")
+            elif x.get("all_ticks"):
+                reasons.append("All Ticks")
+
+            # 1. Delivery % check (institutional accumulation vs operator froth)
+            del_pct = round(del_map.get(sym, 50.0), 1)
+            if del_pct >= 60.0:
+                conv += 15.0
+                reasons.append(f"Del {del_pct}%")
+            elif del_pct >= 52.0:
+                conv += 8.0
+                reasons.append(f"Del {del_pct}%")
+            elif del_pct < 35.0:
+                conv -= 10.0
+
+            # 2. Live News Catalyst alignment
+            nc = news_by_sym.get(sym)
+            news_headline = ""
+            if nc:
+                n_score = int((nc.get("sentiment_analysis") or {}).get("score") or 0)
+                n_dir = (nc.get("classification") or {}).get("direction", "")
+                n_bear = ("BEARISH" in n_dir) or (n_score < 0)
+                if (sig == "BUY" and not n_bear and n_score >= 4) or (sig == "SELL" and n_bear and n_score <= -4):
+                    conv += 18.0
+                    news_headline = (nc.get("headline") or "")[:75]
+                    reasons.append(f"News {n_score:+d}")
+                elif (sig == "BUY" and n_bear) or (sig == "SELL" and not n_bear):
+                    conv -= 15.0
+
+            # 3. RSI Momentum sweet spot (avoid overbought >70 / oversold <30 chasing)
+            rsi_v = float(x.get("rsi") or 50.0)
+            if (sig == "BUY" and 52.0 <= rsi_v <= 65.0) or (sig == "SELL" and 35.0 <= rsi_v <= 48.0):
+                conv += 8.0
+                reasons.append(f"RSI {rsi_v}")
+            elif (sig == "BUY" and rsi_v > 72.0) or (sig == "SELL" and rsi_v < 28.0):
+                conv -= 8.0
+
+            row = dict(x)
+            row["conv_score"] = round(max(0.0, min(100.0, conv)), 1)
+            row["delivery_pct"] = del_pct
+            row["news_headline"] = news_headline
+            row["top_reasons"] = reasons[:4]
+            scored_top.append(row)
+
+        scored_top.sort(key=lambda r: (r["conv_score"], r.get("delivery_pct", 50.0), r.get("vol_ratio", 1.0)), reverse=True)
+        top5 = scored_top[:5]
+    except Exception:
+        top5 = items[:5]
+
     backtest_stats = (
         {"win_rate": "43.8%", "profit_factor": "2.14", "avg_win": "+17.58%", "avg_loss": "-6.39%", "max_dd": "4.95%"}
         if iv == "1d"
@@ -839,6 +923,7 @@ def scan_swing_supertrend_218(interval: str = "1h", force_refresh: bool = False,
         "flip_count": len(all_flips),
         "active_trend_count": len(active_trends),
         "backtest_stats": backtest_stats,
+        "top5": top5,
         "items": items,
         "checked_at": _get_ist_now().strftime("%d-%m-%Y %I:%M:%S %p IST"),
     }

@@ -3401,6 +3401,12 @@
                 return list;
             }, [items, tab, search]);
 
+            const top5 = useMemo(() => {
+                const serverTop = (data && data.top5) || [];
+                if (serverTop.length > 0 && !search.trim() && tab === 'TRENDS') return serverTop;
+                return filtered.slice(0, 5);
+            }, [data, filtered, search, tab]);
+
             return (
                 <div className="space-y-5">
                     {/* Standout Strategy Header & Backtest Proof */}
@@ -3531,6 +3537,51 @@
                             </div>
                         </div>
                     </div>
+
+                    {/* Top 5 Multi-Factor Picks (News + Delivery % + RSI Momentum + Supertrend + Vol) */}
+                    {top5.length > 0 && (
+                        <div className="bg-[#161a20] border border-[#262c36] rounded-xl p-4">
+                            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 mb-3">
+                                <span className="text-xs sm:text-sm font-semibold text-white">
+                                    Top 5 High-Conviction Picks ({filtered.length} matched)
+                                </span>
+                                <span className="text-[11px] text-slate-400">Ranked by News • Delivery % • RSI Momentum • Vol • Supertrend</span>
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 tabular-nums">
+                                {top5.map((x, idx) => {
+                                    const isBuy = x.signal === 'BUY';
+                                    const showScore = x.conv_score !== undefined ? x.conv_score : x.swing_score;
+                                    return (
+                                        <div key={x.symbol} className="bg-[#111419] border border-[#262c36] rounded-lg p-3 space-y-1.5">
+                                            <div className="flex items-center justify-between gap-1">
+                                                <span className="text-xs font-bold text-white truncate">#{idx + 1} {x.symbol}</span>
+                                                <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${isBuy ? 'bg-emerald-500/15 text-emerald-300' : 'bg-rose-500/15 text-rose-300'}`}>
+                                                    {x.signal} • {showScore}
+                                                </span>
+                                            </div>
+                                            <div className="text-[11px] text-slate-300">CMP ₹{x.cmp} <span className="text-slate-500">| SL ₹{x.supertrend_level} ({x.sl_dist_pct}%)</span></div>
+                                            <div className="text-[11px] text-emerald-400">T1 ₹{x.target_1} (+{x.target_1_pct}%)</div>
+                                            <div className="text-[10px] text-slate-400">
+                                                {x.delivery_pct ? `Del ${x.delivery_pct}% • ` : ''}ADX {x.adx} • Vol {x.vol_ratio}x • RSI {x.rsi}
+                                            </div>
+                                            {x.top_reasons && x.top_reasons.length > 0 && (
+                                                <div className="flex flex-wrap gap-1 pt-0.5">
+                                                    {x.top_reasons.map((r, i) => (
+                                                        <span key={i} className="px-1.5 py-0.5 rounded bg-[#1b212b] text-[9px] text-cyan-300">{r}</span>
+                                                    ))}
+                                                </div>
+                                            )}
+                                            {x.news_headline && (
+                                                <div className="text-[10px] text-amber-300/90 truncate" title={x.news_headline}>
+                                                    📰 {x.news_headline}
+                                                </div>
+                                            )}
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        </div>
+                    )}
 
                     {/* Results Table */}
                     <div className="bg-gray-900/90 border border-gray-800 rounded-2xl overflow-hidden">
