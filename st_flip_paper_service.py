@@ -204,8 +204,8 @@ def _analyze_st_fractal3_macd(symbol: str, interval: str = "5m", range_str: str 
         # Primary: Official NSE candles from Upstox v2
         try:
             from upstox_client import get_upstox_candles
-            days_map = {"1m": 3, "5m": 10, "15m": 15, "1h": 45}
-            u_bars = get_upstox_candles(symbol.strip().upper(), interval=interval, days=days_map.get(interval, 12))
+            days_map = {"1m": 2, "5m": 4, "15m": 10, "1h": 35}
+            u_bars = get_upstox_candles(symbol.strip().upper(), interval=interval, days=days_map.get(interval, 6))
             if len(u_bars) >= 55:
                 dts = [b["dt"] for b in u_bars]
                 highs = [b["h"] for b in u_bars]
@@ -292,26 +292,26 @@ def _analyze_st_fractal3_macd(symbol: str, interval: str = "5m", range_str: str 
         vwap_prev2 = vwap_vals[-3]
 
         if interval == "1m":
-            # 1m Supertrend(10,3) + Fractal(3) breakout + VWAP alignment
+            # 1m Supertrend(10,3) + Fractal(3) breakout (within last 2 closed bars)
             frac_bull_now = (last_frac_high is not None) and (last_c > last_frac_high)
             frac_bull_prev = (last_frac_high is not None) and (prev_c > last_frac_high)
             frac_bear_now = (last_frac_low is not None) and (last_c < last_frac_low)
             frac_bear_prev = (last_frac_low is not None) and (prev_c < last_frac_low)
-            bull_now = st103["signal"] == "BUY" and frac_bull_now and last_c > vwap_now
-            bull_prev = prev_st103["signal"] == "BUY" and frac_bull_prev and prev_c > vwap_prev
-            bear_now = st103["signal"] == "SELL" and frac_bear_now and last_c < vwap_now
-            bear_prev = prev_st103["signal"] == "SELL" and frac_bear_prev and prev_c < vwap_prev
+            bull_now = st103["signal"] == "BUY" and frac_bull_now
+            bull_prev = prev_st103["signal"] == "BUY" and frac_bull_prev
+            bear_now = st103["signal"] == "SELL" and frac_bear_now
+            bear_prev = prev_st103["signal"] == "SELL" and frac_bear_prev
             bull_fresh = bull_now and (not bull_prev or prev_st103["signal"] != "BUY")
             bear_fresh = bear_now and (not bear_prev or prev_st103["signal"] != "SELL")
         else:
-            bull_now = st72["signal"] == "BUY" and st103["signal"] == "BUY" and last_c > vwap_now and ema20 > ema50
+            bull_now = st72["signal"] == "BUY" and st103["signal"] == "BUY" and last_c > vwap_now
             bull_prev = prev_st72["signal"] == "BUY" and prev_st103["signal"] == "BUY" and prev_c > vwap_prev
             bull_prev2 = prev2_st72["signal"] == "BUY" and prev2_st103["signal"] == "BUY" and prev2_c > vwap_prev2
-            bear_now = st72["signal"] == "SELL" and st103["signal"] == "SELL" and last_c < vwap_now and ema20 < ema50
+            bear_now = st72["signal"] == "SELL" and st103["signal"] == "SELL" and last_c < vwap_now
             bear_prev = prev_st72["signal"] == "SELL" and prev_st103["signal"] == "SELL" and prev_c < vwap_prev
             bear_prev2 = prev2_st72["signal"] == "SELL" and prev2_st103["signal"] == "SELL" and prev2_c < vwap_prev2
-            bull_fresh = bull_now and ((not bull_prev and vol_ratio >= 1.15) or (bull_prev and not bull_prev2 and prev_vol_ratio >= 1.15))
-            bear_fresh = bear_now and ((not bear_prev and vol_ratio >= 1.15) or (bear_prev and not bear_prev2 and prev_vol_ratio >= 1.15))
+            bull_fresh = bull_now and ((not bull_prev and vol_ratio >= 1.0) or (bull_prev and not bull_prev2 and prev_vol_ratio >= 1.0))
+            bear_fresh = bear_now and ((not bear_prev and vol_ratio >= 1.0) or (bear_prev and not bear_prev2 and prev_vol_ratio >= 1.0))
 
         cmp = round(float(cmp_override or closes[-1]), 2)
         return {

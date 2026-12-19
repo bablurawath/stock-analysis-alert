@@ -1,6 +1,7 @@
 import csv
 import io
 import json
+import threading
 import time
 import urllib.request
 import urllib3
@@ -106,7 +107,7 @@ def check_symbol_supertrend_flip(
         if interval in ("1m", "5m", "15m", "30m", "1h", "1d"):
             try:
                 from upstox_client import get_upstox_candles
-                days_map = {"1m": 3, "5m": 8, "15m": 12, "30m": 20, "1h": 35, "1d": 120}
+                days_map = {"1m": 2, "5m": 4, "15m": 5, "30m": 10, "1h": 25, "1d": 120}
                 u_bars = get_upstox_candles(raw_upper, interval=interval, days=days_map.get(interval, 10))
                 if len(u_bars) >= period + 6:
                     highs = [b["h"] for b in u_bars]
@@ -599,19 +600,19 @@ def _analyze_swing_symbol(symbol: str, interval: str = "1h") -> Optional[Dict[st
         highs, lows, closes, vols = [], [], [], []
         cmp_override = None
 
-        # Primary: Official NSE candles from Upstox v2
-        try:
-            from upstox_client import get_upstox_candles
-            u_days = 65 if interval == "1h" else 420
-            u_bars = get_upstox_candles(symbol.strip().upper(), interval=interval, days=u_days)
-            if len(u_bars) >= 210:
-                highs = [b["h"] for b in u_bars]
-                lows = [b["l"] for b in u_bars]
-                closes = [b["c"] for b in u_bars]
-                vols = [b["v"] for b in u_bars]
-                cmp_override = closes[-1]
-        except Exception:
-            pass
+        # Primary: Official NSE candles from Upstox v2 for 1D (supports 420d); 1H uses Yahoo 60d directly to avoid 30m truncation timeout
+        if interval == "1d":
+            try:
+                from upstox_client import get_upstox_candles
+                u_bars = get_upstox_candles(symbol.strip().upper(), interval="1d", days=420)
+                if len(u_bars) >= 210:
+                    highs = [b["h"] for b in u_bars]
+                    lows = [b["l"] for b in u_bars]
+                    closes = [b["c"] for b in u_bars]
+                    vols = [b["v"] for b in u_bars]
+                    cmp_override = closes[-1]
+            except Exception:
+                pass
 
         # Fallback: Yahoo Finance
         if len(closes) < 210:
@@ -757,6 +758,14 @@ def scan_swing_supertrend_218(interval: str = "1h", force_refresh: bool = False,
     cache_key = f"{iv}_{uni}"
     ttl = 3600 if iv == "1d" else 300
     now_ts = time.time()
+    if not force_refresh and cache_key not in _SWING_CACHE:
+        try:
+            from database import load_kv_state
+            db_cached = load_kv_state(f"swing_cache_{cache_key}")
+            if isinstance(db_cached, dict) and isinstance(db_cached.get("payload"), dict):
+                _SWING_CACHE[cache_key] = (float(db_cached.get("ts") or 0.0), db_cached["payload"])
+        except Exception:
+            pass
     if not force_refresh and cache_key in _SWING_CACHE:
         c_ts, c_data = _SWING_CACHE[cache_key]
         if now_ts - c_ts >= ttl and cache_key not in _SWING_REFRESHING:
@@ -834,6 +843,11 @@ def scan_swing_supertrend_218(interval: str = "1h", force_refresh: bool = False,
         "checked_at": _get_ist_now().strftime("%d-%m-%Y %I:%M:%S %p IST"),
     }
     _SWING_CACHE[cache_key] = (now_ts, payload)
+    try:
+        from database import save_kv_state
+        save_kv_state(f"swing_cache_{cache_key}", {"ts": now_ts, "payload": payload})
+    except Exception:
+        pass
     return payload
 
 
@@ -923,7 +937,7 @@ def broadcast_cash_supertrend_alerts(force: bool = False, interval: str = "15m")
     _LAST_CASH_ST_SCAN_TS[iv] = now_ts
     mc100 = set(get_nifty_midcap_100_symbols())
     sc100 = set(get_nifty_smallcap_100_symbols())
-    targets = sorted(mc100 | sc100)
+    targets = sorted(mc100 | sc100 | set(NSE_FNO_SYMBOLS))
 
     with ThreadPoolExecutor(max_workers=12) as ex:
         raw_res = list(ex.map(lambda s: check_symbol_supertrend_flip(s, interval=iv, range_str="5d"), targets))
@@ -952,7 +966,7 @@ def broadcast_cash_supertrend_alerts(force: bool = False, interval: str = "15m")
     sent_count = 0
     for dkey, b in fresh[:3]:
         sym = b["symbol"]
-        tag = "MIDCAP 100" if sym in mc100 else "SMALLCAP 100"
+        tag = "MIDCAP 100" if sym in mc100 else ("SMALLCAP 100" if sym in sc100 else "F&O")
         is_bull = b["signal"] == "BUY"
         icon = "🚀" if is_bull else "💥"
         title = f"{tag} {iv.upper()} ST {'BREAKOUT' if is_bull else 'BREAKDOWN'}"

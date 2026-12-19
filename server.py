@@ -239,6 +239,8 @@ def on_startup():
     paper_thread.start()
     index_1m_thread = threading.Thread(target=index_supertrend_1m_worker, daemon=True)
     index_1m_thread.start()
+    # Pre-warm Swing ST 1h & 1d cache in background so UI never blocks on cold boot
+    threading.Thread(target=lambda: (scan_swing_supertrend_218("1h", False, "all"), scan_swing_supertrend_218("1d", False, "all")), daemon=True).start()
 
 # API Endpoints for React Frontend
 @app.get("/api/announcements")

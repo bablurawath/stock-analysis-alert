@@ -145,27 +145,35 @@ def scan_top5_volume_5pct_movers(
     and returns the Top 5 for today's Day-2 Hedged CE+PE Straddle.
     """
     raw_movers: List[Dict[str, Any]] = []
+    all_scanned: List[Dict[str, Any]] = []
     with ThreadPoolExecutor(max_workers=14) as ex:
         for item in ex.map(_fetch_yesterday_move_and_vol, list(NSE_FNO_SYMBOLS)):
-            if item and item["abs_chg_pct"] >= min_move_pct:
+            if item:
                 item["rank_score"] = round(item["abs_chg_pct"] * max(1.0, item["vol_ratio"]), 2)
                 item["move_bucket"] = (
                     "8%+" if item["abs_chg_pct"] >= 8.0
                     else "7%+" if item["abs_chg_pct"] >= 7.0
                     else "6%+" if item["abs_chg_pct"] >= 6.0
-                    else "5%+"
+                    else ("5%+" if item["abs_chg_pct"] >= 5.0 else f"{int(item['abs_chg_pct'])}%+")
                 )
-                raw_movers.append(item)
+                all_scanned.append(item)
+                if item["abs_chg_pct"] >= min_move_pct:
+                    raw_movers.append(item)
 
-    # Prefer volume >= min_vol_ratio, but keep extreme 5%+ movers if fewer than top_n pass vol filter
+    # Prefer >=5% movers; if fewer than top_n exist yesterday, step down to >=3.0% high-volume movers
     vol_filtered = [m for m in raw_movers if m["vol_ratio"] >= min_vol_ratio]
-    if len(vol_filtered) >= top_n:
-        candidates = vol_filtered
-    else:
-        seen = {m["symbol"] for m in vol_filtered}
-        candidates = vol_filtered + [m for m in raw_movers if m["symbol"] not in seen]
+    seen = {m["symbol"] for m in vol_filtered}
+    candidates = list(vol_filtered) + [m for m in raw_movers if m["symbol"] not in seen]
+    if len(candidates) < top_n:
+        seen_all = {m["symbol"] for m in candidates}
+        stepdown = [
+            m for m in all_scanned
+            if m["symbol"] not in seen_all and m["abs_chg_pct"] >= 3.0 and m["vol_ratio"] >= min_vol_ratio
+        ]
+        stepdown.sort(key=lambda x: x["rank_score"], reverse=True)
+        candidates.extend(stepdown)
 
-    candidates.sort(key=lambda x: (x["vol_ratio"] >= min_vol_ratio, x["rank_score"]), reverse=True)
+    candidates.sort(key=lambda x: (x["abs_chg_pct"] >= min_move_pct, x["vol_ratio"] >= min_vol_ratio, x["rank_score"]), reverse=True)
     top5 = candidates[:top_n]
 
     return {
@@ -516,23 +524,24 @@ def reset_vol_straddles() -> Dict[str, Any]:
 
 def ensure_opening_vol_straddles_for_today() -> None:
     """
-    Automatically enters Yesterday's Top 5 >= 5% Volume Movers (ATM CE + ATM PE)
-    once per market day starting at 09:20 AM IST (after opening spread/IV settle).
+    Automatically enters Yesterday's Top 5 Volume Movers (ATM CE + ATM PE)
+    once per market day between 09:20 AM and 14:30 PM IST.
     """
     now_ist = get_ist_now()
     if now_ist.weekday() >= 5:
         return
     mins = now_ist.hour * 60 + now_ist.minute
-    if mins < (9 * 60 + 20) or mins > (10 * 60 + 30):
+    if mins < (9 * 60 + 20) or mins > (14 * 60 + 30):
         return
     today_iso = now_ist.strftime("%Y-%m-%d")
     store = _load_store()
     if store.get("last_auto_entry_date") == today_iso:
         return
-    # Mark date before scanning so concurrent/subsequent worker ticks don't double-enter
-    store["last_auto_entry_date"] = today_iso
-    _save_store(store)
     try:
-        auto_enter_vol_straddles()
+        res = auto_enter_vol_straddles()
+        if res.get("added"):
+            latest = _load_store()
+            latest["last_auto_entry_date"] = today_iso
+            _save_store(latest)
     except Exception as e:
-        print(f"[VolStraddle] 09:20 auto-entry error: {e}")
+        print(f"[VolStraddle] auto-entry error: {e}")

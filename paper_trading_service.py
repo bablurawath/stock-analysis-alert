@@ -1962,7 +1962,7 @@ def ensure_opening_paper_trades_for_today() -> None:
         )
         if has_pending_today:
             get_paper_portfolio(mode=m, auto_create=False)
-        elif bucket.get("trade_date") != session_date or not bucket.get("trades"):
+        elif bucket.get("trade_date") != session_date or (not bucket.get("trades") and mins <= (11 * 60 + 30)):
             try:
                 auto_pick_and_buy_top5(mode=m, force_refresh=True)
                 print(f"[Paper Trading] Auto-entered Top 5 {m.upper()} trades at market open ({session_date}).")
@@ -2117,10 +2117,10 @@ def scan_intraday_breaking_paper_trades(max_extra_per_day: int = 3) -> None:
                             continue
                         min_mv = 2.0 if m in ("fno", "options") else 2.5
                         if m == "stock":
-                            if not (min_mv <= chg <= 5.2 and (op <= 0 or cp >= op)):
+                            if not (min_mv <= chg <= 8.5 and (op <= 0 or cp >= op)):
                                 continue
                         else:
-                            if not (min_mv <= abs(chg) <= 5.2):
+                            if not (min_mv <= abs(chg) <= 8.5):
                                 continue
                             if op > 0 and ((chg < 0 and cp > op) or (chg > 0 and cp < op)):
                                 continue
@@ -2138,6 +2138,8 @@ def scan_intraday_breaking_paper_trades(max_extra_per_day: int = 3) -> None:
                             break
                         tech = get_stock_technicals(sym) or {}
                         vol_r = float(tech.get("vol_ratio") or 0.0)
+                        if abs(chg) > 5.2 and vol_r < 2.5:
+                            continue
                         min_vol = 2.0 if abs(chg) >= 3.0 else 1.5
                         if vol_r < min_vol:
                             continue
