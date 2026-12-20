@@ -824,12 +824,13 @@ def scan_swing_supertrend_218(interval: str = "1h", force_refresh: bool = False,
     all_flips = [x for x in items if x["flipped"]]
     active_trends = [x for x in items if x["is_a_plus_trend"]]
 
-    # Build intelligent Top 5 Picks using News Catalyst + Delivery % + RSI Momentum + Volume + ADX
+    # Build intelligent Top 5 Picks across top 40 stocks: rewards tight SL (<=5%), high Delivery %, News, and early/contra setups
+    # (avoids repeating extended 7-10% SL chases already sitting at the top of the raw score table)
     top5: List[Dict[str, Any]] = []
     try:
-        pool = [x for x in items if x.get("is_a_plus") or x.get("all_ticks") or x.get("is_a_plus_trend")][:15]
+        pool = [x for x in items if float(x.get("sl_dist_pct") or 99.0) <= 5.5][:35]
         if len(pool) < 5:
-            pool = items[:15]
+            pool = items[:35]
 
         news_by_sym: Dict[str, Dict[str, Any]] = {}
         try:
@@ -845,7 +846,7 @@ def scan_swing_supertrend_218(interval: str = "1h", force_refresh: bool = False,
         try:
             from technicals import get_stock_technicals
             pool_syms = [x["symbol"] for x in pool]
-            with ThreadPoolExecutor(max_workers=min(8, max(1, len(pool_syms)))) as ex:
+            with ThreadPoolExecutor(max_workers=min(10, max(1, len(pool_syms)))) as ex:
                 for s_k, t_k in zip(pool_syms, ex.map(get_stock_technicals, pool_syms)):
                     if t_k:
                         del_map[s_k] = float(t_k.get("delivery_pct") or 50.0)
@@ -856,17 +857,25 @@ def scan_swing_supertrend_218(interval: str = "1h", force_refresh: bool = False,
         for x in pool:
             sym = x["symbol"]
             sig = x["signal"]
+            sl_d = float(x.get("sl_dist_pct") or 5.0)
+            rsi_v = float(x.get("rsi") or 50.0)
             conv = float(x.get("swing_score") or 0.0)
             reasons = []
-            if x.get("is_a_plus"):
-                reasons.append("Fresh A+ Flip")
-            elif x.get("all_ticks"):
-                reasons.append("All Ticks")
 
-            # 1. Delivery % check (institutional accumulation vs operator froth)
+            # 1. Anti-chase Tight SL bonus (early entry near Supertrend beats 7-10% extended chases)
+            if sl_d <= 2.5:
+                conv += 16.0
+                reasons.append(f"Tight SL {sl_d}%")
+            elif sl_d <= 4.0:
+                conv += 10.0
+                reasons.append(f"SL {sl_d}%")
+            elif sl_d > 5.5:
+                conv -= 18.0
+
+            # 2. Delivery % check (institutional accumulation vs operator froth)
             del_pct = round(del_map.get(sym, 50.0), 1)
             if del_pct >= 60.0:
-                conv += 15.0
+                conv += 16.0
                 reasons.append(f"Del {del_pct}%")
             elif del_pct >= 52.0:
                 conv += 8.0
@@ -874,7 +883,7 @@ def scan_swing_supertrend_218(interval: str = "1h", force_refresh: bool = False,
             elif del_pct < 35.0:
                 conv -= 10.0
 
-            # 2. Live News Catalyst alignment
+            # 3. Live News Catalyst alignment
             nc = news_by_sym.get(sym)
             news_headline = ""
             if nc:
@@ -888,13 +897,19 @@ def scan_swing_supertrend_218(interval: str = "1h", force_refresh: bool = False,
                 elif (sig == "BUY" and n_bear) or (sig == "SELL" and not n_bear):
                     conv -= 15.0
 
-            # 3. RSI Momentum sweet spot (avoid overbought >70 / oversold <30 chasing)
-            rsi_v = float(x.get("rsi") or 50.0)
-            if (sig == "BUY" and 52.0 <= rsi_v <= 65.0) or (sig == "SELL" and 35.0 <= rsi_v <= 48.0):
-                conv += 8.0
+            # 4. Early / Contra Value + RSI Momentum
+            if (sig == "BUY" and 45.0 <= rsi_v <= 62.0) or (sig == "SELL" and 38.0 <= rsi_v <= 55.0):
+                conv += 10.0
                 reasons.append(f"RSI {rsi_v}")
-            elif (sig == "BUY" and rsi_v > 72.0) or (sig == "SELL" and rsi_v < 28.0):
-                conv -= 8.0
+            elif sig == "BUY" and rsi_v <= 38.0 and del_pct >= 55.0:
+                conv += 12.0
+                reasons.append("Contra Oversold+Del")
+            elif (sig == "BUY" and rsi_v > 70.0) or (sig == "SELL" and rsi_v < 30.0):
+                conv -= 10.0
+
+            if x.get("flipped"):
+                conv += 10.0
+                reasons.insert(0, "Fresh Flip")
 
             row = dict(x)
             row["conv_score"] = round(max(0.0, min(100.0, conv)), 1)
@@ -903,7 +918,7 @@ def scan_swing_supertrend_218(interval: str = "1h", force_refresh: bool = False,
             row["top_reasons"] = reasons[:4]
             scored_top.append(row)
 
-        scored_top.sort(key=lambda r: (r["conv_score"], r.get("delivery_pct", 50.0), r.get("vol_ratio", 1.0)), reverse=True)
+        scored_top.sort(key=lambda r: (r["conv_score"], r.get("delivery_pct", 50.0), -float(r.get("sl_dist_pct") or 5.0)), reverse=True)
         top5 = scored_top[:5]
     except Exception:
         top5 = items[:5]
