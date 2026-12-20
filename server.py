@@ -49,7 +49,6 @@ from fno_service import (
     fetch_upcoming_3day_fno_results,
     broadcast_upcoming_3day_iv_radar
 )
-from accumulation_service import scan_accumulation_basket
 from news_catalyst_service import (
     get_high_impact_news_catalysts,
     broadcast_morning_high_impact_news,
@@ -358,11 +357,6 @@ def api_technicals(symbol: str):
     if not tech:
         return JSONResponse(status_code=404, content={"error": "Symbol not found or data unavailable"})
     return JSONResponse(content=tech)
-
-@app.get("/api/accumulation")
-def api_accumulation(category: str = "ALL", refresh: bool = False):
-    stocks = scan_accumulation_basket(category=category, force_refresh=refresh)
-    return JSONResponse(content={"category": category.upper(), "count": len(stocks), "stocks": stocks})
 
 @app.get("/api/high-impact-news")
 def api_high_impact_news(refresh: bool = False):
