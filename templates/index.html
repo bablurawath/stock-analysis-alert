@@ -470,38 +470,51 @@
                                         ₹{Number(item.current_price).toLocaleString('en-IN')}
                                     </div>
                                 )}
-                                <span className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-md uppercase tracking-wider mt-1 ${badgeClass}`}>
-                                    {item.sentiment}
-                                </span>
+                                {(Number(item.rsi || 0) >= 70 && item.sentiment === 'BULLISH') ? (
+                                    <span className="inline-block text-[10px] font-bold px-2 py-0.5 rounded-md uppercase tracking-wider mt-1 bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                                        OVERBOUGHT
+                                    </span>
+                                ) : (
+                                    <span className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-md uppercase tracking-wider mt-1 ${badgeClass}`}>
+                                        {item.sentiment}
+                                    </span>
+                                )}
                             </div>
                         </div>
 
-                        {/* 2. Core Metrics Strip: 4-Tile Clean Horizontal Bar */}
-                        <div className="grid grid-cols-4 gap-1.5 p-2 bg-gray-900/60 rounded-xl border border-gray-800/80 text-center text-xs mb-3">
-                            <div className="px-1 border-r border-gray-800/80">
-                                <div className="text-[10px] text-gray-500 font-medium">Delivery</div>
-                                <div className="font-mono font-bold mt-0.5 flex items-center justify-center space-x-1">
-                                    <span className={`w-1.5 h-1.5 rounded-full ${isHighDelivery ? 'bg-emerald-400' : 'bg-blue-400'}`}></span>
-                                    <span className={isHighDelivery ? 'text-emerald-400' : 'text-gray-200'}>{deliveryVal}%</span>
+                        {/* 2. Core Metrics Strip: 3-Tile or 4-Tile Clean Horizontal Bar */}
+                        {(() => {
+                            const hasSwing = item.earnings_volatility && Number(item.earnings_volatility.avg_abs_move) > 0;
+                            return (
+                                <div className={`grid ${hasSwing ? 'grid-cols-4' : 'grid-cols-3'} gap-1.5 p-2 bg-gray-900/60 rounded-xl border border-gray-800/80 text-center text-xs mb-3`}>
+                                    <div className="px-1 border-r border-gray-800/80">
+                                        <div className="text-[10px] text-gray-500 font-medium">Delivery</div>
+                                        <div className="font-mono font-bold mt-0.5 flex items-center justify-center space-x-1">
+                                            <span className={`w-1.5 h-1.5 rounded-full ${isHighDelivery ? 'bg-emerald-400' : 'bg-blue-400'}`}></span>
+                                            <span className={isHighDelivery ? 'text-emerald-400' : 'text-gray-200'}>{deliveryVal}%</span>
+                                        </div>
+                                    </div>
+                                    <div className="px-1 border-r border-gray-800/80">
+                                        <div className="text-[10px] text-gray-500 font-medium">Pivots (S1 / R1)</div>
+                                        <div className="font-mono font-bold text-gray-300 mt-0.5 text-[11px] truncate" title={`S1: ₹${item.support_1} | R1: ₹${item.resistance_1}`}>
+                                            ₹{Math.round(item.support_1 || 0)} / ₹{Math.round(item.resistance_1 || 0)}
+                                        </div>
+                                    </div>
+                                    <div className={`px-1 ${hasSwing ? 'border-r border-gray-800/80' : ''}`}>
+                                        <div className="text-[10px] text-gray-500 font-medium">RSI (14)</div>
+                                        <div className={`font-mono font-bold mt-0.5 ${rsiColor}`}>{item.rsi || '—'}</div>
+                                    </div>
+                                    {hasSwing && (
+                                        <div className="px-1">
+                                            <div className="text-[10px] text-gray-500 font-medium">4Q Swing</div>
+                                            <div className="font-mono font-bold text-amber-300 mt-0.5">
+                                                ±{item.earnings_volatility.avg_abs_move}%
+                                            </div>
+                                        </div>
+                                    )}
                                 </div>
-                            </div>
-                            <div className="px-1 border-r border-gray-800/80">
-                                <div className="text-[10px] text-gray-500 font-medium">Pivots (S1 / R1)</div>
-                                <div className="font-mono font-bold text-gray-300 mt-0.5 text-[11px] truncate" title={`S1: ₹${item.support_1} | R1: ₹${item.resistance_1}`}>
-                                    ₹{Math.round(item.support_1 || 0)} / ₹{Math.round(item.resistance_1 || 0)}
-                                </div>
-                            </div>
-                            <div className="px-1 border-r border-gray-800/80">
-                                <div className="text-[10px] text-gray-500 font-medium">RSI (14)</div>
-                                <div className={`font-mono font-bold mt-0.5 ${rsiColor}`}>{item.rsi || '—'}</div>
-                            </div>
-                            <div className="px-1">
-                                <div className="text-[10px] text-gray-500 font-medium">4Q Swing</div>
-                                <div className="font-mono font-bold text-amber-300 mt-0.5">
-                                    ±{item.earnings_volatility ? item.earnings_volatility.avg_abs_move : '0'}%
-                                </div>
-                            </div>
-                        </div>
+                            );
+                        })()}
 
                         {/* 3. Whale Note (if available) */}
                         {item.whale_note && (
@@ -4845,7 +4858,7 @@
                 const sourceList = (activeFilter === 'FNO_TODAY')
                     ? fnoResults
                     : (activeFilter === 'FNO_TOMORROW' ? ((tomorrowFnoData && tomorrowFnoData.results) || []) : items);
-                return sourceList.filter(item => {
+                const filtered = sourceList.filter(item => {
                     const matchesSearch =
                         (item.symbol || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
                         (item.company_name || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -4862,6 +4875,16 @@
                     if (activeFilter === 'BEARISH') return item.sentiment === 'BEARISH';
                     return true;
                 });
+                if (activeFilter === 'WHALES') {
+                    const seen = new Set();
+                    return filtered.filter(item => {
+                        const sym = (item.symbol || '').toUpperCase();
+                        if (!sym || seen.has(sym)) return false;
+                        seen.add(sym);
+                        return true;
+                    });
+                }
+                return filtered;
             }, [items, fnoResults, tomorrowFnoData, searchTerm, activeFilter, quarterWindow, minAvgFilter]);
 
             return (
@@ -5111,7 +5134,7 @@
                                         onClick={() => setActiveFilter('WHALES')}
                                         className={`px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center space-x-2 whitespace-nowrap border ${activeFilter === 'WHALES' ? 'bg-indigo-600 text-white border-indigo-400 shadow-md shadow-indigo-600/30' : 'bg-gray-900 text-indigo-300 hover:text-white border-gray-800 hover:border-gray-700'}`}>
                                         <i className="fa-solid fa-boxes-packing text-xs"></i>
-                                        <span>Whales (&gt;60% Delivery) ({items.filter(i => (i.delivery_pct || 0) >= 60).length})</span>
+                                        <span>Whales (&gt;60% Delivery) ({new Set(items.filter(i => (i.delivery_pct || 0) >= 60).map(i => (i.symbol || '').toUpperCase())).size})</span>
                                     </button>
                                     <button
                                         onClick={() => setActiveFilter('ALL')}

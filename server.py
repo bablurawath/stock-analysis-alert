@@ -147,6 +147,10 @@ def seed_initial_data_if_empty():
             delivery_pct = tech.get('delivery_pct', 52.0) if tech else 52.0
             whale_note = tech.get('whale_note', 'Stable institutional holdings') if tech else 'Stable institutional holdings'
             
+            seed_sentiment = (
+                'BEARISH' if (rsi >= 75 or 'profit booking' in whale_note.lower())
+                else ('BULLISH' if (rsi <= 38 or 'inflow observed' in whale_note.lower()) else 'NEUTRAL')
+            )
             save_announcement({
                 'id': item['id'],
                 'symbol': sym,
@@ -155,8 +159,8 @@ def seed_initial_data_if_empty():
                 'details': item.get('details', ''),
                 'pdf_url': item.get('pdf_url', ''),
                 'announced_at': item.get('timestamp', 'Recently'),
-                'ai_summary': f"• Announcement: {sub}\n• Exchange Disclosure: Regulatory filing.\n• Key Takeaway: Verified market update.\n• Language: English summary.\n• Sentiment: Bullish 🟢",
-                'sentiment': 'BULLISH' if idx % 2 == 0 else 'NEUTRAL',
+                'ai_summary': f"• Announcement: {sub}\n• Exchange Disclosure: Regulatory filing.\n• Key Takeaway: Verified market update.\n• Language: English summary.\n• Sentiment: {seed_sentiment.title()}",
+                'sentiment': seed_sentiment,
                 'current_price': price,
                 'rsi': rsi,
                 'support_1': pivots.get('s1', 0.0),
