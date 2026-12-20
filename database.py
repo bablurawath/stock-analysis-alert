@@ -478,7 +478,7 @@ def save_announcement(data: Dict[str, Any]):
             print(f"[DB] Postgres init skipped/failed: {e}")
 
 def get_recent_announcements(limit: int = 50, search: str = "") -> List[Dict[str, Any]]:
-    """Retrieves cached announcements for the website frontend."""
+    """Retrieves cached announcements for the website frontend (rehydrates from Postgres if SQLite is empty)."""
     with get_connection() as conn:
         if search:
             query = """
@@ -492,7 +492,21 @@ def get_recent_announcements(limit: int = 50, search: str = "") -> List[Dict[str
             query = "SELECT * FROM announcements ORDER BY created_at DESC LIMIT ?"
             rows = conn.execute(query, (limit,)).fetchall()
 
-        return [dict(row) for row in rows]
+        if rows:
+            return [dict(row) for row in rows]
+
+    # Rehydrate ephemeral SQLite from Postgres cache on fresh Render deploy/restart
+    if not search:
+        cached = load_kv_state("announcements_cache")
+        cached_items = (cached or {}).get("announcements") or []
+        if cached_items:
+            for item in cached_items:
+                try:
+                    save_announcement(item)
+                except Exception:
+                    pass
+            return cached_items[:limit]
+    return []
 
 def load_kv_state(mode_key: str) -> Optional[Dict[str, Any]]:
     """Loads a JSON dict keyed by `mode_key` from Postgres (if DATABASE_URL is set) or SQLite."""

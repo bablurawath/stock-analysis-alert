@@ -24,7 +24,7 @@ from config import (
     ADMIN_SECRET
 )
 from main import load_seen_ids, process_cycle
-from database import get_recent_announcements, save_announcement
+from database import get_recent_announcements, save_announcement, save_kv_state
 from upstox_client import (
     exchange_code_for_token,
     get_login_url,
@@ -104,6 +104,15 @@ app = FastAPI(title=APP_TITLE)
 if STATIC_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
+def _sync_announcements_to_pg():
+    """Persists the latest 50 announcements to Postgres so Render restarts don't wipe the feed."""
+    try:
+        rows = get_recent_announcements(limit=50)
+        if rows:
+            save_kv_state("announcements_cache", {"announcements": rows})
+    except Exception as e:
+        print(f"[Announcements PG Sync Error] {e}")
+
 def seed_initial_data_if_empty():
     """Seeds recent exchange announcements so the website is instantly populated on first launch."""
     existing = get_recent_announcements(limit=1)
@@ -113,7 +122,20 @@ def seed_initial_data_if_empty():
     print("⚡ Pre-seeding live market disclosures for instant website view...")
     try:
         items = fetch_latest_announcements()
-        for idx, item in enumerate(items[:8]):
+        if not items:
+            items = [
+                {
+                    "id": f"seed_{sym}_{datetime.now().strftime('%Y%m%d')}",
+                    "symbol": sym,
+                    "company_name": sym,
+                    "subject": "Live NSE/BSE Watchlist Technical & Delivery Snapshot",
+                    "details": "Auto-seeded when exchange announcement feed is temporarily unavailable.",
+                    "pdf_url": "",
+                    "timestamp": datetime.now().strftime("%d-%b-%Y %H:%M"),
+                }
+                for sym in DEFAULT_WATCHLIST[:10]
+            ]
+        for idx, item in enumerate(items[:10]):
             sym = item['symbol']
             comp = item['company_name']
             sub = item['subject']
@@ -143,6 +165,7 @@ def seed_initial_data_if_empty():
                 'delivery_pct': delivery_pct,
                 'whale_note': whale_note
             })
+        _sync_announcements_to_pg()
         print("✅ Pre-seeded live disclosures into website database.")
     except Exception as e:
         print(f"[Seed Error] {e}")
@@ -164,6 +187,7 @@ def background_worker():
         try:
             # 1. Process regular watchlist filings
             process_cycle(seen_ids)
+            _sync_announcements_to_pg()
             # 2. Real-time breaking high-impact news alerts (runs 24/7 with per-item deduplication)
             broadcast_realtime_high_impact_news(force=False)
 
@@ -245,6 +269,9 @@ def on_startup():
 @app.get("/api/announcements")
 def api_announcements(search: Optional[str] = "", limit: int = 50):
     data = get_recent_announcements(limit=limit, search=search)
+    if not data and not search:
+        seed_initial_data_if_empty()
+        data = get_recent_announcements(limit=limit, search=search)
     return JSONResponse(content={"count": len(data), "announcements": data})
 
 @app.get("/api/fno-results/today")
