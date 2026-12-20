@@ -659,7 +659,6 @@ def upsert_paper_trades_history(mode: str, trades: List[Dict[str, Any]]) -> None
                                 status = EXCLUDED.status,
                                 quantity = EXCLUDED.quantity,
                                 lots = EXCLUDED.lots,
-                                entry_price = EXCLUDED.entry_price,
                                 exit_price = EXCLUDED.exit_price,
                                 amount_used = EXCLUDED.amount_used,
                                 notional_value = EXCLUDED.notional_value,
@@ -668,6 +667,7 @@ def upsert_paper_trades_history(mode: str, trades: List[Dict[str, Any]]) -> None
                                 exit_reason = EXCLUDED.exit_reason,
                                 closed_at = EXCLUDED.closed_at,
                                 updated_at = CURRENT_TIMESTAMP
+                            WHERE paper_trade_history.status <> 'CLOSED'
                             """,
                             r,
                         )
@@ -679,12 +679,25 @@ def upsert_paper_trades_history(mode: str, trades: List[Dict[str, Any]]) -> None
         with get_connection() as conn:
             conn.executemany(
                 """
-                INSERT OR REPLACE INTO paper_trade_history (
+                INSERT INTO paper_trade_history (
                     trade_id, mode, trade_date, symbol, side, status,
                     quantity, lots, entry_price, exit_price, amount_used,
                     notional_value, pnl, pnl_pct, exit_reason, source,
                     headline, conviction_score, opened_at, closed_at, updated_at
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                ON CONFLICT(trade_id) DO UPDATE SET
+                    status = excluded.status,
+                    quantity = excluded.quantity,
+                    lots = excluded.lots,
+                    exit_price = excluded.exit_price,
+                    amount_used = excluded.amount_used,
+                    notional_value = excluded.notional_value,
+                    pnl = excluded.pnl,
+                    pnl_pct = excluded.pnl_pct,
+                    exit_reason = excluded.exit_reason,
+                    closed_at = excluded.closed_at,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE paper_trade_history.status <> 'CLOSED'
                 """,
                 rows,
             )
