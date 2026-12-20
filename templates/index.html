@@ -4852,7 +4852,7 @@
                         (item.subject || '').toLowerCase().includes(searchTerm.toLowerCase());
 
                     if (!matchesSearch) return false;
-                    if (minAvgFilter > 0) {
+                    if (minAvgFilter > 0 && (activeFilter === 'FNO_TODAY' || activeFilter === 'FNO_TOMORROW')) {
                         const ev = item.earnings_volatility || {};
                         const selAvg = quarterWindow === 12 ? (ev.avg_abs_12q ?? ev.avg_abs_move ?? 0) : (quarterWindow === 8 ? (ev.avg_abs_8q ?? ev.avg_abs_move ?? 0) : (ev.avg_abs_4q ?? ev.avg_abs_move ?? 0));
                         if (selAvg < minAvgFilter) return false;
@@ -5525,28 +5525,32 @@
                                             <span className="text-xs text-gray-400 font-mono">
                                                 Showing <strong className="text-white">{filteredItems.length}</strong> stock(s)
                                             </span>
-                                            <div className="inline-flex rounded-xl bg-gray-900/90 p-1 border border-gray-800 text-[11px] font-mono">
-                                                {[4, 8, 12].map(w => (
-                                                    <button
-                                                        key={w}
-                                                        type="button"
-                                                        onClick={() => setQuarterWindow(w)}
-                                                        className={`px-2.5 py-0.5 rounded-lg font-bold transition ${quarterWindow === w ? 'bg-amber-500 text-black shadow' : 'text-gray-400 hover:text-white'}`}>
-                                                        {w}Q Avg
-                                                    </button>
-                                                ))}
-                                            </div>
-                                            <div className="inline-flex rounded-xl bg-gray-900/90 p-1 border border-gray-800 text-[11px] font-mono">
-                                                {[{val: 0, lbl: 'All'}, {val: 4, lbl: '≥4% Avg'}, {val: 5, lbl: '≥5% Avg'}].map(f => (
-                                                    <button
-                                                        key={f.val}
-                                                        type="button"
-                                                        onClick={() => setMinAvgFilter(f.val)}
-                                                        className={`px-2.5 py-0.5 rounded-lg font-bold transition ${minAvgFilter === f.val ? 'bg-emerald-600 text-white shadow' : 'text-gray-400 hover:text-white'}`}>
-                                                        {f.lbl}
-                                                    </button>
-                                                ))}
-                                            </div>
+                                            {(activeFilter === 'FNO_TODAY' || activeFilter === 'FNO_TOMORROW') && (
+                                                <>
+                                                    <div className="inline-flex rounded-xl bg-gray-900/90 p-1 border border-gray-800 text-[11px] font-mono">
+                                                        {[4, 8, 12].map(w => (
+                                                            <button
+                                                                key={w}
+                                                                type="button"
+                                                                onClick={() => setQuarterWindow(w)}
+                                                                className={`px-2.5 py-0.5 rounded-lg font-bold transition ${quarterWindow === w ? 'bg-amber-500 text-black shadow' : 'text-gray-400 hover:text-white'}`}>
+                                                                {w}Q Avg
+                                                            </button>
+                                                        ))}
+                                                    </div>
+                                                    <div className="inline-flex rounded-xl bg-gray-900/90 p-1 border border-gray-800 text-[11px] font-mono">
+                                                        {[{val: 0, lbl: 'All'}, {val: 4, lbl: '≥4% Avg'}, {val: 5, lbl: '≥5% Avg'}].map(f => (
+                                                            <button
+                                                                key={f.val}
+                                                                type="button"
+                                                                onClick={() => setMinAvgFilter(f.val)}
+                                                                className={`px-2.5 py-0.5 rounded-lg font-bold transition ${minAvgFilter === f.val ? 'bg-emerald-600 text-white shadow' : 'text-gray-400 hover:text-white'}`}>
+                                                                {f.lbl}
+                                                            </button>
+                                                        ))}
+                                                    </div>
+                                                </>
+                                            )}
                                         </div>
                                         <div className="inline-flex rounded-xl bg-gray-900/90 p-1 border border-gray-800">
                                             <button
