@@ -129,7 +129,7 @@
         // ====================================================================
         // 1. NAVBAR COMPONENT
         // ====================================================================
-        function Navbar({ activeFilter, onSelectFnoPaper, onSelectOptionsPaper, onSelectStockPaper, onSelectVolStraddle, onSelectStFlip20, onSelectSwingSupertrend, onSelectSectorPulse }) {
+        function Navbar({ activeFilter, onSelectFnoPaper, onSelectOptionsPaper, onSelectStockPaper, onSelectVolStraddle, onSelectStFlip20, onSelectSwingSupertrend, onSelectSectorPulse, onSelectScorecard }) {
             const [showAdminModal, setShowAdminModal] = useState(false);
             const [adminKey, setAdminKey] = useState('');
             const [adminError, setAdminError] = useState('');
@@ -250,6 +250,15 @@
                                     <i className="fa-solid fa-fire text-xs"></i>
                                     <span className="hidden sm:inline">Sector Pulse</span>
                                     <span className="sm:hidden">Sectors</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={onSelectScorecard}
+                                    className={`inline-flex items-center space-x-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-bold border transition duration-200 whitespace-nowrap ${activeFilter === 'STRATEGY_SCORECARD' ? 'bg-gradient-to-r from-emerald-500 to-lime-500 text-black border-emerald-300 shadow-lg shadow-emerald-500/30' : 'bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 hover:text-white border-emerald-400/40'}`}
+                                    title="Compare Win Rate, Net P&L & ROI Across All 5 Trading Engines">
+                                    <i className="fa-solid fa-trophy text-xs"></i>
+                                    <span className="hidden sm:inline">Scorecard</span>
+                                    <span className="sm:hidden">Score</span>
                                 </button>
                                 <button
                                     type="button"
@@ -4313,6 +4322,112 @@
         // ====================================================================
         // 5. MAIN APP COMPONENT
         // ====================================================================
+        function StrategyScorecardView({ data, loading, onRefresh, onOpenStrategy }) {
+            const strategies = (data && data.strategies) || [];
+            const overall = (data && data.overall) || {};
+            const best = data && data.best_strategy;
+
+            return (
+                <div className="space-y-4">
+                    <div className="glass-panel rounded-2xl p-4 sm:p-5 border border-emerald-500/30 bg-gradient-to-r from-emerald-950/30 via-gray-950 to-gray-950">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div>
+                                <div className="flex items-center gap-2 flex-wrap">
+                                    <h2 className="text-base sm:text-lg font-extrabold text-white">Strategy Performance Scorecard</h2>
+                                    <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">LIVE TRACKER</span>
+                                </div>
+                                <p className="text-xs text-gray-400 mt-1">
+                                    Tracks all 5 engines automatically so you can see which system is actually making money before risking ₹1,00,000.
+                                </p>
+                            </div>
+                            <button
+                                onClick={onRefresh}
+                                disabled={loading}
+                                className="px-3.5 py-2 bg-gray-800 hover:bg-gray-700 text-emerald-300 border border-emerald-500/30 rounded-xl text-xs font-bold transition flex items-center space-x-1.5 self-start">
+                                <i className={`fa-solid fa-arrows-rotate ${loading ? 'fa-spin' : ''}`}></i>
+                                <span>{loading ? 'Refreshing...' : 'Refresh Scorecard'}</span>
+                            </button>
+                        </div>
+
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4 pt-4 border-t border-gray-800/80">
+                            <div className="bg-gray-900/70 rounded-xl p-3 border border-gray-800">
+                                <div className="text-[10px] text-gray-400 uppercase font-bold">Best Working Engine</div>
+                                <div className="text-sm font-extrabold text-emerald-300 mt-1 truncate">
+                                    {best ? `${best.name} (+₹${Number(best.net_pnl).toLocaleString('en-IN')})` : 'Collecting Live Trades'}
+                                </div>
+                            </div>
+                            <div className="bg-gray-900/70 rounded-xl p-3 border border-gray-800">
+                                <div className="text-[10px] text-gray-400 uppercase font-bold">Combined Net P&amp;L</div>
+                                <div className={`text-sm font-mono font-extrabold mt-1 ${(overall.net_pnl || 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                    {(overall.net_pnl || 0) >= 0 ? '+' : ''}₹{Number(overall.net_pnl || 0).toLocaleString('en-IN')}
+                                </div>
+                            </div>
+                            <div className="bg-gray-900/70 rounded-xl p-3 border border-gray-800">
+                                <div className="text-[10px] text-gray-400 uppercase font-bold">Overall Win Rate</div>
+                                <div className="text-sm font-mono font-extrabold text-white mt-1">
+                                    {overall.win_rate_pct || 0}% <span className="text-[11px] text-gray-400 font-normal">({overall.wins || 0}W / {overall.losses || 0}L)</span>
+                                </div>
+                            </div>
+                            <div className="bg-gray-900/70 rounded-xl p-3 border border-gray-800">
+                                <div className="text-[10px] text-gray-400 uppercase font-bold">Total Logged Trades</div>
+                                <div className="text-sm font-mono font-extrabold text-cyan-300 mt-1">
+                                    {overall.trades_count || 0} <span className="text-[11px] text-gray-400 font-normal">({overall.closed_count || 0} closed)</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div className="glass-panel rounded-2xl border border-gray-800 overflow-x-auto">
+                        <table className="w-full text-left text-xs">
+                            <thead className="bg-gray-900/90 text-gray-400 uppercase text-[10px] font-bold border-b border-gray-800">
+                                <tr>
+                                    <th className="px-4 py-3">Strategy</th>
+                                    <th className="px-3 py-3 text-center">Trades</th>
+                                    <th className="px-3 py-3 text-center">Open / Closed</th>
+                                    <th className="px-3 py-3 text-center">Win / Loss</th>
+                                    <th className="px-3 py-3 text-center">Win Rate</th>
+                                    <th className="px-3 py-3 text-right">Capital Used</th>
+                                    <th className="px-3 py-3 text-right">Net P&amp;L</th>
+                                    <th className="px-3 py-3 text-right">ROI %</th>
+                                    <th className="px-4 py-3 text-right">Status</th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-gray-800/70">
+                                {strategies.map(s => (
+                                    <tr key={s.key} onClick={() => onOpenStrategy(s.key)} className="hover:bg-gray-900/60 cursor-pointer transition">
+                                        <td className="px-4 py-3">
+                                            <div className="font-bold text-white">{s.name}</div>
+                                            <div className="text-[10px] text-gray-500">{s.description}</div>
+                                        </td>
+                                        <td className="px-3 py-3 text-center font-mono font-bold text-gray-200">{s.trades_count}</td>
+                                        <td className="px-3 py-3 text-center font-mono text-gray-300">{s.open_count} / {s.closed_count}</td>
+                                        <td className="px-3 py-3 text-center font-mono">
+                                            <span className="text-emerald-400 font-bold">{s.wins}W</span> / <span className="text-rose-400 font-bold">{s.losses}L</span>
+                                        </td>
+                                        <td className="px-3 py-3 text-center font-mono font-bold text-white">{s.win_rate_pct}%</td>
+                                        <td className="px-3 py-3 text-right font-mono text-gray-300">₹{Number(s.amount_used || 0).toLocaleString('en-IN')}</td>
+                                        <td className={`px-3 py-3 text-right font-mono font-extrabold ${s.net_pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                            {s.net_pnl >= 0 ? '+' : ''}₹{Number(s.net_pnl || 0).toLocaleString('en-IN')}
+                                        </td>
+                                        <td className={`px-3 py-3 text-right font-mono font-bold ${s.roi_pct >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                            {s.roi_pct >= 0 ? '+' : ''}{s.roi_pct}%
+                                        </td>
+                                        <td className="px-4 py-3 text-right">
+                                            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md border ${
+                                                s.verdict.includes('WINNING') ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                                                : (s.verdict.includes('NEGATIVE') ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+                                                : 'bg-gray-800 text-gray-300 border-gray-700')
+                                            }`}>{s.verdict}</span>
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            );
+        }
+
         function App() {
             const mainContentRef = useRef(null);
             const hasMountedRef = useRef(false);
@@ -4357,6 +4472,8 @@
             const [broadcastingSwing, setBroadcastingSwing] = useState(false);
             const [sectorData, setSectorData] = useState(null);
             const [loadingSector, setLoadingSector] = useState(false);
+            const [scorecardData, setScorecardData] = useState(null);
+            const [loadingScorecard, setLoadingScorecard] = useState(false);
 
             const safeFetchJson = async (url, options = {}) => {
                 const res = await fetch(url, options);
@@ -4503,6 +4620,18 @@
                     alert('Swing broadcast error: ' + e);
                 } finally {
                     setBroadcastingSwing(false);
+                }
+            };
+
+            const fetchScorecard = async () => {
+                setLoadingScorecard(true);
+                try {
+                    const json = await safeFetchJson('/api/strategy-scorecard');
+                    setScorecardData(json);
+                } catch (e) {
+                    console.error('Scorecard fetch error:', e);
+                } finally {
+                    setLoadingScorecard(false);
                 }
             };
 
@@ -4898,6 +5027,7 @@
                         onSelectStFlip20={() => { setActiveFilter('ST_FLIP_20'); fetchStFlip20(false); requestAnimationFrame(() => mainContentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }}
                         onSelectSwingSupertrend={() => { setActiveFilter('SWING_SUPERTREND'); fetchSwingSupertrend(swingInterval, false); requestAnimationFrame(() => mainContentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }}
                         onSelectSectorPulse={() => { setActiveFilter('SECTOR_PULSE'); fetchSectorPulse(false); requestAnimationFrame(() => mainContentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }}
+                        onSelectScorecard={() => { setActiveFilter('STRATEGY_SCORECARD'); fetchScorecard(); requestAnimationFrame(() => mainContentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }}
                     />
                     <StatsBanner
                         activeFilter={activeFilter}
@@ -5411,6 +5541,19 @@
                             <FnoLeaderboardView onSelectStock={handleOpenLeaderboardStock} />
                         ) : activeFilter === '5PCT_MOVERS' ? (
                             <Fno5PctMoversView onSelectStock={handleOpenLeaderboardStock} />
+                        ) : activeFilter === 'STRATEGY_SCORECARD' ? (
+                            <StrategyScorecardView
+                                data={scorecardData}
+                                loading={loadingScorecard}
+                                onRefresh={fetchScorecard}
+                                onOpenStrategy={(key) => {
+                                    if (key === 'stock') { setActiveFilter('STOCK_PAPER_TRADING'); fetchPaperPortfolio('stock'); }
+                                    else if (key === 'fno') { setActiveFilter('FNO_PAPER_TRADING'); fetchPaperPortfolio('fno'); }
+                                    else if (key === 'options') { setActiveFilter('OPTIONS_PAPER_TRADING'); fetchPaperPortfolio('options'); }
+                                    else if (key === 'st_flip_20') { setActiveFilter('ST_FLIP_20'); fetchStFlip20(false); }
+                                    else if (key === 'vol_straddle') { setActiveFilter('VOL_STRADDLE'); fetchVolStraddle(false); }
+                                }}
+                            />
                         ) : activeFilter === 'SECTOR_PULSE' ? (
                             <SectorPulseView
                                 data={sectorData}

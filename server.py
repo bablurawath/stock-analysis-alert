@@ -486,6 +486,133 @@ def api_paper_trading_history(mode: Optional[str] = None, limit: int = 200):
     return JSONResponse(content=data)
 
 
+@app.get("/api/strategy-scorecard")
+def api_strategy_scorecard():
+    """Unified side-by-side scorecard across all 5 automated paper/live-sim strategies."""
+    strategies = []
+    for mode_key, label, desc in [
+        ("stock", "Stock Paper Trading", "Cash Top 5 Momentum / Shockwave"),
+        ("fno", "F&O Paper Trading", "F&O Futures Top 5"),
+        ("options", "Options Buyer", "ATM / ITM Option Buyer"),
+    ]:
+        rep = get_paper_history_report(mode=mode_key, limit=500)
+        tot = rep.get("totals") or {}
+        trades = rep.get("trades") or []
+        open_cnt = sum(1 for t in trades if t.get("status") in ("OPEN", "PENDING_OPEN"))
+        closed_cnt = sum(1 for t in trades if t.get("status") == "CLOSED")
+        wins = int(tot.get("wins") or 0)
+        losses = int(tot.get("losses") or 0)
+        decided = wins + losses
+        win_rate = round((wins / decided) * 100.0, 1) if decided > 0 else 0.0
+        net_pnl = round(float(tot.get("total_pnl") or 0.0), 2)
+        amt = round(float(tot.get("amount_used") or 0.0), 2)
+        roi = round((net_pnl / amt) * 100.0, 2) if amt > 0 else 0.0
+        verdict = (
+            "WINNING 🟢" if (closed_cnt > 0 and net_pnl > 0)
+            else ("NEGATIVE 🔴" if (closed_cnt > 0 and net_pnl < 0)
+            else ("OPEN POSITIONS 🟡" if open_cnt > 0 else "NO TRADES YET ⚪"))
+        )
+        strategies.append({
+            "key": mode_key,
+            "name": label,
+            "description": desc,
+            "trades_count": int(tot.get("trades_count") or len(trades)),
+            "open_count": open_cnt,
+            "closed_count": closed_cnt,
+            "wins": wins,
+            "losses": losses,
+            "win_rate_pct": win_rate,
+            "amount_used": amt,
+            "net_pnl": net_pnl,
+            "roi_pct": roi,
+            "verdict": verdict,
+        })
+
+    # ST Flip 20
+    st20 = get_st_flip_20_portfolio(refresh_live=False)
+    st_sum = st20.get("summary") or {}
+    st_amt = round(float(st_sum.get("total_invested") or 0.0), 2)
+    st_pnl = round(float(st_sum.get("total_pnl") or 0.0), 2)
+    st_closed = int(st_sum.get("closed_count") or 0)
+    st_open = int(st_sum.get("open_count") or 0)
+    strategies.append({
+        "key": "st_flip_20",
+        "name": "ST Flip 20",
+        "description": f"Supertrend Flip CE/PE ({st20.get('interval', '5m')})",
+        "trades_count": int(st_sum.get("total_trades") or 0),
+        "open_count": st_open,
+        "closed_count": st_closed,
+        "wins": int(st_sum.get("wins") or 0),
+        "losses": int(st_sum.get("losses") or 0),
+        "win_rate_pct": round(float(st_sum.get("win_rate") or 0.0), 1),
+        "amount_used": st_amt,
+        "net_pnl": st_pnl,
+        "roi_pct": round((st_pnl / st_amt) * 100.0, 2) if st_amt > 0 else 0.0,
+        "verdict": (
+            "WINNING 🟢" if (st_closed > 0 and st_pnl > 0)
+            else ("NEGATIVE 🔴" if (st_closed > 0 and st_pnl < 0)
+            else ("OPEN POSITIONS 🟡" if st_open > 0 else "NO TRADES YET ⚪"))
+        ),
+    })
+
+    # 5%+ Vol Straddle
+    vs = get_vol_straddle_portfolio(refresh_live=False)
+    vs_sum = vs.get("summary") or {}
+    vs_amt = round(float(vs_sum.get("total_invested") or 0.0), 2)
+    vs_pnl = round(float(vs_sum.get("total_pnl") or 0.0), 2)
+    vs_closed = int(vs_sum.get("closed_count") or 0) + int(vs_sum.get("partial_count") or 0)
+    vs_open = int(vs_sum.get("open_count") or 0)
+    vs_total = int(vs_sum.get("total_straddles") or 0)
+    vs_wr = round(float(vs_sum.get("win_rate") or 0.0), 1)
+    vs_wins = round((vs_wr / 100.0) * vs_closed) if vs_closed > 0 else 0
+    strategies.append({
+        "key": "vol_straddle",
+        "name": "5%+ Vol Straddle",
+        "description": "9:20 ATM CE+PE Dual Straddle",
+        "trades_count": vs_total,
+        "open_count": vs_open,
+        "closed_count": vs_closed,
+        "wins": vs_wins,
+        "losses": max(0, vs_closed - vs_wins),
+        "win_rate_pct": vs_wr,
+        "amount_used": vs_amt,
+        "net_pnl": vs_pnl,
+        "roi_pct": round(float(vs_sum.get("total_pnl_pct") or 0.0), 2),
+        "verdict": (
+            "WINNING 🟢" if (vs_closed > 0 and vs_pnl > 0)
+            else ("NEGATIVE 🔴" if (vs_closed > 0 and vs_pnl < 0)
+            else ("OPEN POSITIONS 🟡" if vs_open > 0 else "NO TRADES YET ⚪"))
+        ),
+    })
+
+    strategies.sort(key=lambda s: (s["closed_count"] > 0, s["net_pnl"], s["win_rate_pct"]), reverse=True)
+    winning = [s for s in strategies if s["closed_count"] > 0 and s["net_pnl"] > 0]
+    best = winning[0] if winning else None
+
+    overall_trades = sum(s["trades_count"] for s in strategies)
+    overall_closed = sum(s["closed_count"] for s in strategies)
+    overall_wins = sum(s["wins"] for s in strategies)
+    overall_losses = sum(s["losses"] for s in strategies)
+    overall_pnl = round(sum(s["net_pnl"] for s in strategies), 2)
+    overall_amt = round(sum(s["amount_used"] for s in strategies), 2)
+
+    return JSONResponse(content={
+        "status": "OK",
+        "best_strategy": best,
+        "overall": {
+            "trades_count": overall_trades,
+            "closed_count": overall_closed,
+            "wins": overall_wins,
+            "losses": overall_losses,
+            "win_rate_pct": round((overall_wins / (overall_wins + overall_losses)) * 100.0, 1) if (overall_wins + overall_losses) > 0 else 0.0,
+            "amount_used": overall_amt,
+            "net_pnl": overall_pnl,
+            "roi_pct": round((overall_pnl / overall_amt) * 100.0, 2) if overall_amt > 0 else 0.0,
+        },
+        "strategies": strategies,
+    })
+
+
 @app.get("/api/vol-straddle")
 def api_vol_straddle_portfolio(refresh: bool = False):
     return _safe_json_response(get_vol_straddle_portfolio, refresh_live=refresh)
