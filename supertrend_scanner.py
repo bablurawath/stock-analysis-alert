@@ -763,7 +763,10 @@ def scan_swing_supertrend_218(interval: str = "1h", force_refresh: bool = False,
             from database import load_kv_state
             db_cached = load_kv_state(f"swing_cache_{cache_key}")
             if isinstance(db_cached, dict) and isinstance(db_cached.get("payload"), dict):
-                _SWING_CACHE[cache_key] = (float(db_cached.get("ts") or 0.0), db_cached["payload"])
+                loaded_ts = float(db_cached.get("ts") or 0.0)
+                if not db_cached["payload"].get("top5"):
+                    loaded_ts = 0.0
+                _SWING_CACHE[cache_key] = (loaded_ts, db_cached["payload"])
         except Exception:
             pass
     if not force_refresh and cache_key in _SWING_CACHE:
