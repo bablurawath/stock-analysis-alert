@@ -195,22 +195,83 @@ def _find_atm_ce_pe(symbol: str, spot_price: float) -> Optional[Dict[str, Any]]:
     if live_spot <= 0:
         return None
 
-    # Search ATM and adjacent strikes to ensure BOTH CE and PE have real live LTP >= 5.0 (or > 0 if cheap stock)
+    # Search ATM/near-ATM strikes so CE and PE have equal or near-equal premium (balanced risk/reward on both sides)
     sorted_strikes = sorted(strikes, key=lambda k: abs(k - live_spot))
     for min_ltp in (5.0, 1.0):
-        for k in sorted_strikes[:3]:
+        # 1. Prefer same-strike ATM where CE & PE premiums are within 10% of each other
+        same_candidates = []
+        for k in sorted_strikes[:4]:
             row = rows_by_strike.get(k) or {}
             ce_ltp = float((row.get("CE") or {}).get("lastPrice") or 0.0)
             pe_ltp = float((row.get("PE") or {}).get("lastPrice") or 0.0)
             if ce_ltp >= min_ltp and pe_ltp >= min_ltp:
-                return {
-                    "strike": int(k) if float(k).is_integer() else k,
-                    "expiry": oc.get("expiry") or "",
-                    "spot": round(live_spot, 2),
-                    "ce_ltp": round(ce_ltp, 2),
-                    "pe_ltp": round(pe_ltp, 2),
-                    "rows_by_strike": rows_by_strike,
-                }
+                diff_ratio = abs(ce_ltp - pe_ltp) / max(ce_ltp, pe_ltp)
+                same_candidates.append((diff_ratio, abs(ce_ltp - pe_ltp), k, ce_ltp, pe_ltp))
+        balanced_same = [c for c in same_candidates if c[0] <= 0.10]
+        if balanced_same:
+            balanced_same.sort(key=lambda x: (x[0], x[1]))
+            _, _, k, ce_ltp, pe_ltp = balanced_same[0]
+            sk = int(k) if float(k).is_integer() else k
+            return {
+                "strike": sk,
+                "ce_strike": sk,
+                "pe_strike": sk,
+                "expiry": oc.get("expiry") or "",
+                "spot": round(live_spot, 2),
+                "ce_ltp": round(ce_ltp, 2),
+                "pe_ltp": round(pe_ltp, 2),
+                "rows_by_strike": rows_by_strike,
+            }
+
+        # 2. Otherwise pair closest ATM/OTM CE strike and PE strike with nearly equal premium
+        best_pair = None
+        for k_ce in sorted_strikes[:6]:
+            if k_ce < live_spot * 0.995:
+                continue
+            ce_ltp = float(((rows_by_strike.get(k_ce) or {}).get("CE") or {}).get("lastPrice") or 0.0)
+            if ce_ltp < min_ltp:
+                continue
+            for k_pe in sorted_strikes[:6]:
+                if k_pe > live_spot * 1.005:
+                    continue
+                pe_ltp = float(((rows_by_strike.get(k_pe) or {}).get("PE") or {}).get("lastPrice") or 0.0)
+                if pe_ltp < min_ltp:
+                    continue
+                diff_ratio = abs(ce_ltp - pe_ltp) / max(ce_ltp, pe_ltp)
+                dist_sum = abs(k_ce - live_spot) + abs(k_pe - live_spot)
+                score = (diff_ratio > 0.10, dist_sum, diff_ratio, abs(ce_ltp - pe_ltp))
+                if best_pair is None or score < best_pair[0]:
+                    best_pair = (score, k_ce, k_pe, ce_ltp, pe_ltp)
+        if best_pair is not None:
+            _, k_ce, k_pe, ce_ltp, pe_ltp = best_pair
+            sk_ce = int(k_ce) if float(k_ce).is_integer() else k_ce
+            sk_pe = int(k_pe) if float(k_pe).is_integer() else k_pe
+            return {
+                "strike": sk_ce if sk_ce == sk_pe else f"{sk_ce}/{sk_pe}",
+                "ce_strike": sk_ce,
+                "pe_strike": sk_pe,
+                "expiry": oc.get("expiry") or "",
+                "spot": round(live_spot, 2),
+                "ce_ltp": round(ce_ltp, 2),
+                "pe_ltp": round(pe_ltp, 2),
+                "rows_by_strike": rows_by_strike,
+            }
+
+        # 3. Fallback to closest same-strike if no pair matched
+        if same_candidates:
+            same_candidates.sort(key=lambda x: (x[0], x[1]))
+            _, _, k, ce_ltp, pe_ltp = same_candidates[0]
+            sk = int(k) if float(k).is_integer() else k
+            return {
+                "strike": sk,
+                "ce_strike": sk,
+                "pe_strike": sk,
+                "expiry": oc.get("expiry") or "",
+                "spot": round(live_spot, 2),
+                "ce_ltp": round(ce_ltp, 2),
+                "pe_ltp": round(pe_ltp, 2),
+                "rows_by_strike": rows_by_strike,
+            }
     return None
 
 
@@ -300,8 +361,8 @@ def auto_enter_vol_straddles(
             "expiry": atm["expiry"],
             "target_pct": eff_target,
             "status": "OPEN",
-            "ce_leg": _build_leg("CE", atm["strike"], atm["expiry"], lot_size, atm["ce_ltp"]),
-            "pe_leg": _build_leg("PE", atm["strike"], atm["expiry"], lot_size, atm["pe_ltp"]),
+            "ce_leg": _build_leg("CE", atm.get("ce_strike", atm["strike"]), atm["expiry"], lot_size, atm["ce_ltp"]),
+            "pe_leg": _build_leg("PE", atm.get("pe_strike", atm["strike"]), atm["expiry"], lot_size, atm["pe_ltp"]),
         }
         _compute_straddle_totals(st_entry)
         store["straddles"].insert(0, st_entry)
@@ -371,13 +432,14 @@ def refresh_and_monitor_vol_straddles() -> None:
         if live_spot > 0:
             st["spot_current"] = round(live_spot, 2)
 
-        k = float(st["strike"])
-        row = rows.get(k) or rows.get(int(k)) or {}
-        ce_ltp = float((row.get("CE") or {}).get("lastPrice") or 0.0)
-        pe_ltp = float((row.get("PE") or {}).get("lastPrice") or 0.0)
-
         ce = st["ce_leg"]
         pe = st["pe_leg"]
+        ce_k = float(ce.get("strike") or st["strike"])
+        pe_k = float(pe.get("strike") or st["strike"])
+        ce_row = rows.get(ce_k) or rows.get(int(ce_k)) or {}
+        pe_row = rows.get(pe_k) or rows.get(int(pe_k)) or {}
+        ce_ltp = float((ce_row.get("CE") or {}).get("lastPrice") or 0.0)
+        pe_ltp = float((pe_row.get("PE") or {}).get("lastPrice") or 0.0)
         if ce_ltp > 0:
             _update_leg_price(ce, ce_ltp)
             changed = True
