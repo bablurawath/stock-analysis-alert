@@ -197,8 +197,8 @@ def _find_atm_ce_pe(symbol: str, spot_price: float) -> Optional[Dict[str, Any]]:
 
     # Search ATM/near-ATM strikes so CE and PE have equal or near-equal premium (balanced risk/reward on both sides)
     sorted_strikes = sorted(strikes, key=lambda k: abs(k - live_spot))
-    for min_ltp in (5.0, 1.0):
-        # 1. Prefer same-strike ATM where CE & PE premiums are within 10% of each other
+    for min_ltp in (15.0, 5.0):
+        # 1. Prefer same-strike ATM where CE & PE premiums are within 15% of each other
         same_candidates = []
         for k in sorted_strikes[:4]:
             row = rows_by_strike.get(k) or {}
@@ -207,7 +207,7 @@ def _find_atm_ce_pe(symbol: str, spot_price: float) -> Optional[Dict[str, Any]]:
             if ce_ltp >= min_ltp and pe_ltp >= min_ltp:
                 diff_ratio = abs(ce_ltp - pe_ltp) / max(ce_ltp, pe_ltp)
                 same_candidates.append((diff_ratio, abs(ce_ltp - pe_ltp), k, ce_ltp, pe_ltp))
-        balanced_same = [c for c in same_candidates if c[0] <= 0.10]
+        balanced_same = [c for c in same_candidates if c[0] <= 0.15]
         if balanced_same:
             balanced_same.sort(key=lambda x: (x[0], x[1]))
             _, _, k, ce_ltp, pe_ltp = balanced_same[0]
@@ -223,23 +223,23 @@ def _find_atm_ce_pe(symbol: str, spot_price: float) -> Optional[Dict[str, Any]]:
                 "rows_by_strike": rows_by_strike,
             }
 
-        # 2. Otherwise pair closest ATM/OTM CE strike and PE strike with nearly equal premium
+        # 2. Otherwise pair closest ATM/near-ATM CE and PE strikes (within 3% of spot) with balanced premium
         best_pair = None
         for k_ce in sorted_strikes[:6]:
-            if k_ce < live_spot * 0.995:
+            if k_ce < live_spot * 0.995 or k_ce > live_spot * 1.03:
                 continue
             ce_ltp = float(((rows_by_strike.get(k_ce) or {}).get("CE") or {}).get("lastPrice") or 0.0)
             if ce_ltp < min_ltp:
                 continue
             for k_pe in sorted_strikes[:6]:
-                if k_pe > live_spot * 1.005:
+                if k_pe > live_spot * 1.005 or k_pe < live_spot * 0.97:
                     continue
                 pe_ltp = float(((rows_by_strike.get(k_pe) or {}).get("PE") or {}).get("lastPrice") or 0.0)
                 if pe_ltp < min_ltp:
                     continue
                 diff_ratio = abs(ce_ltp - pe_ltp) / max(ce_ltp, pe_ltp)
                 dist_sum = abs(k_ce - live_spot) + abs(k_pe - live_spot)
-                score = (diff_ratio > 0.10, dist_sum, diff_ratio, abs(ce_ltp - pe_ltp))
+                score = (dist_sum / max(live_spot, 1.0) > 0.025, diff_ratio > 0.15, dist_sum, diff_ratio, abs(ce_ltp - pe_ltp))
                 if best_pair is None or score < best_pair[0]:
                     best_pair = (score, k_ce, k_pe, ce_ltp, pe_ltp)
         if best_pair is not None:
@@ -496,11 +496,14 @@ def refresh_and_monitor_vol_straddles() -> None:
                     _close_leg(leg, "AUTO_EOD_SQUAREOFF")
                     changed = True
             else:
-                # Neither leg hit target yet: hard SL -45% or EOD square-off on same-day trades
+                # Neither leg hit target yet: hard SL -45%, stale prior-day cleanup, or EOD square-off
                 if leg["pnl_pct"] <= -45.0:
                     _close_leg(leg, "AUTO_LEG_SL")
                     changed = True
-                elif is_eod_window and st.get("trade_date") == today_iso:
+                elif st.get("trade_date") and st.get("trade_date") != today_iso:
+                    _close_leg(leg, "AUTO_STALE_EOD_SQUAREOFF")
+                    changed = True
+                elif is_eod_window:
                     _close_leg(leg, "AUTO_EOD_SQUAREOFF")
                     changed = True
 

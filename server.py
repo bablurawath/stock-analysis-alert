@@ -234,17 +234,42 @@ def paper_monitor_worker():
         try:
             now_ist = get_ist_now()
             if now_ist.weekday() < 5:
+                tasks = []
                 if (now_ist.hour == 9 and now_ist.minute >= 15) or now_ist.hour >= 10:
-                    ensure_opening_paper_trades_for_today()
+                    tasks.append(("ensure_opening_paper", ensure_opening_paper_trades_for_today))
                 if 9 <= now_ist.hour <= 15:
-                    monitor_active_paper_trades()
-                    ensure_opening_vol_straddles_for_today()
-                    refresh_and_monitor_vol_straddles()
-                    scan_and_process_st_flip_20()
-                    broadcast_rvnl_watch_alerts()
+                    tasks.extend([
+                        ("monitor_paper", monitor_active_paper_trades),
+                        ("ensure_vol_straddle", ensure_opening_vol_straddles_for_today),
+                        ("monitor_vol_straddle", refresh_and_monitor_vol_straddles),
+                        ("st_flip_20", scan_and_process_st_flip_20),
+                        ("rvnl_watch", broadcast_rvnl_watch_alerts),
+                    ])
+                for name, fn in tasks:
+                    try:
+                        fn()
+                    except Exception as step_err:
+                        print(f"[Paper Monitor:{name} Error] {step_err}")
         except Exception as e:
             print(f"[Paper Monitor Error] {e}")
         time.sleep(30)
+
+
+def keepalive_worker():
+    """Best-effort self-ping to /health every 8 minutes during market hours to reduce Render idle sleep."""
+    import urllib.request
+    base_url = os.environ.get("RENDER_EXTERNAL_URL", "https://stock-analysis-alert.onrender.com").rstrip("/")
+    health_url = f"{base_url}/health"
+    while True:
+        try:
+            now_ist = get_ist_now()
+            if now_ist.weekday() < 5 and 9 <= now_ist.hour <= 15:
+                req = urllib.request.Request(health_url, method="GET")
+                with urllib.request.urlopen(req, timeout=8):
+                    pass
+        except Exception:
+            pass
+        time.sleep(480)
 
 
 def index_supertrend_1m_worker():
@@ -266,6 +291,8 @@ def on_startup():
     paper_thread.start()
     index_1m_thread = threading.Thread(target=index_supertrend_1m_worker, daemon=True)
     index_1m_thread.start()
+    keepalive_thread = threading.Thread(target=keepalive_worker, daemon=True)
+    keepalive_thread.start()
     # Pre-warm Swing ST 1h & 1d cache in background so UI never blocks on cold boot
     threading.Thread(target=lambda: (scan_swing_supertrend_218("1h", False, "all"), scan_swing_supertrend_218("1d", False, "all")), daemon=True).start()
 

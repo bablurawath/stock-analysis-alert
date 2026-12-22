@@ -1607,7 +1607,7 @@ def get_paper_portfolio(
             sl_pct, tgt_pct = -1.2, 2.5
         else:
             sl_pct, tgt_pct = -2.0, 3.5
-        is_eod_squareoff_window = (mode in ("fno", "options") and now_ist.hour == 15 and now_ist.minute >= 20)
+        is_eod_squareoff_window = (mode in ("fno", "options", "stock") and now_ist.hour == 15 and now_ist.minute >= 20)
         nifty_live = get_open_and_live_price("^NSEI") if (mode in ("fno", "options") and active_symbols) else {}
         nifty_open = float(nifty_live.get("open_price") or 0.0)
         nifty_cmp = float(nifty_live.get("current_price") or 0.0)
@@ -1726,10 +1726,8 @@ def get_paper_portfolio(
                     if (not is_bear_trade and sig5 == "SELL") or (is_bear_trade and sig5 == "BUY"):
                         profit_reversal_hit = True
 
-            # Only EOD-square-off losing/flat F&O/Options trades at 15:20; let strong profitable winners ride!
-            eod_close_needed = is_eod_squareoff_window and (
-                (mode == "options" and p_pct <= 3.0) or (mode == "fno" and p_pct <= 0.30)
-            )
+            # Square off all intraday positions at 15:20 IST so no F&O/Options/Stock trades are left open overnight
+            eod_close_needed = is_eod_squareoff_window
 
             if eod_close_needed or p_pct <= eff_sl or p_pct >= tgt_pct or spot_sl_hit or trend_exit_hit or profit_reversal_hit:
                 exit_px = float(et.get("current_price") or orig.get("entry_price") or 0.0)
@@ -2117,19 +2115,19 @@ def scan_intraday_breaking_paper_trades(max_extra_per_day: int = 3) -> None:
                             continue
                         min_mv = 2.0 if m in ("fno", "options") else 2.5
                         if m == "stock":
-                            if not (min_mv <= chg <= 8.5 and (op <= 0 or cp >= op)):
+                            if not (min_mv <= chg <= 5.5 and (op <= 0 or cp >= op)):
                                 continue
                         else:
-                            if not (min_mv <= abs(chg) <= 8.5):
+                            if not (min_mv <= abs(chg) <= 5.5):
                                 continue
                             if op > 0 and ((chg < 0 and cp > op) or (chg > 0 and cp < op)):
                                 continue
                         # Range-extreme guard: avoid shorting an intraday bounce or buying a fading spike
                         if hi > lo:
                             day_range = hi - lo
-                            if chg < 0 and (cp - lo) > 0.40 * day_range:
+                            if chg < 0 and (cp - lo) > 0.30 * day_range:
                                 continue
-                            if chg > 0 and (hi - cp) > 0.40 * day_range:
+                            if chg > 0 and (hi - cp) > 0.30 * day_range:
                                 continue
                         movers.append((sym, q, chg))
                     movers.sort(key=lambda x: abs(x[2]), reverse=True)
@@ -2144,17 +2142,22 @@ def scan_intraday_breaking_paper_trades(max_extra_per_day: int = 3) -> None:
                         if vol_r < min_vol:
                             continue
                         is_bear = (chg < 0)
-                        # 15m Supertrend alignment guard (after 10:00 AM so lagging open-hour ST doesn't block fresh morning shockwaves)
-                        if now_ist.hour >= 10:
-                            try:
-                                from supertrend_scanner import check_symbol_supertrend_flip
+                        # 5m + 15m Supertrend alignment guard: avoid entering against active 5m reversal or 15m trend
+                        try:
+                            from supertrend_scanner import check_symbol_supertrend_flip
+                            st5 = check_symbol_supertrend_flip(sym, interval="5m", range_str="1d")
+                            if st5:
+                                sig5 = st5.get("signal", "")
+                                if (is_bear and sig5 == "BUY") or (not is_bear and sig5 == "SELL"):
+                                    continue
+                            if now_ist.hour >= 10:
                                 st15 = check_symbol_supertrend_flip(sym, interval="15m", range_str="5d")
                                 if st15:
                                     sig15 = st15.get("signal", "")
                                     if (is_bear and sig15 == "BUY") or (not is_bear and sig15 == "SELL"):
                                         continue
-                            except Exception:
-                                pass
+                        except Exception:
+                            pass
                         seg_label = "Cash/Micro" if m == "stock" else "F&O"
                         chosen.append({
                             "symbol": sym,
@@ -2215,12 +2218,21 @@ def scan_intraday_breaking_paper_trades(max_extra_per_day: int = 3) -> None:
                     if prev_c <= 0 or curr_p <= 0 or (m == "stock" and curr_p < 25.0):
                         continue
                     day_chg = ((curr_p - prev_c) / prev_c) * 100.0
-                    # Must be a genuine 3.5%–9.0% intraday shockwave aligned with 1H Supertrend & live candle
-                    # (catch the wave early; skip >9% moves that are already overextended or circuit-locked)
-                    if (is_bear and (day_chg > -3.5 or day_chg < -9.0)) or ((not is_bear) and (day_chg < 3.5 or day_chg > 9.0)):
+                    # Must be a genuine 2.5%–5.5% intraday shockwave aligned with 1H + 5m Supertrend & live candle
+                    # (catch the wave early; skip >5.5% moves that are already overextended and prone to mean-reversion)
+                    if (is_bear and (day_chg > -2.5 or day_chg < -5.5)) or ((not is_bear) and (day_chg < 2.5 or day_chg > 5.5)):
                         continue
                     if open_p > 0 and ((is_bear and curr_p > open_p) or ((not is_bear) and curr_p < open_p)):
                         continue
+                    try:
+                        from supertrend_scanner import check_symbol_supertrend_flip
+                        st5 = check_symbol_supertrend_flip(sym, interval="5m", range_str="1d")
+                        if st5:
+                            sig5 = st5.get("signal", "")
+                            if (is_bear and sig5 == "BUY") or (not is_bear and sig5 == "SELL"):
+                                continue
+                    except Exception:
+                        pass
                     tech = get_stock_technicals(sym) or {}
                     vol_r = float(tech.get("vol_ratio") or sw.get("vol_ratio") or 0.0)
                     if vol_r < 2.0:
