@@ -205,8 +205,6 @@ def background_worker():
                     broadcast_morning_high_impact_news(force=False)
                 if (now_ist.hour == 8 and now_ist.minute >= 45) or (now_ist.hour == 9 and now_ist.minute < 15):
                     prepare_premarket_paper_trades_for_today()
-                if 9 <= now_ist.hour <= 15:
-                    scan_intraday_breaking_paper_trades(max_extra_per_day=3)
                 if (now_ist.hour == 9 and now_ist.minute >= 30) or now_ist.hour >= 10:
                     broadcast_upcoming_3day_iv_radar(force=False)
                 if now_ist.hour == 14 and now_ist.minute >= 30:
@@ -239,6 +237,7 @@ def paper_monitor_worker():
                     tasks.append(("ensure_opening_paper", ensure_opening_paper_trades_for_today))
                 if 9 <= now_ist.hour <= 15:
                     tasks.extend([
+                        ("intraday_paper_scan", lambda: scan_intraday_breaking_paper_trades(max_extra_per_day=3)),
                         ("monitor_paper", monitor_active_paper_trades),
                         ("ensure_vol_straddle", ensure_opening_vol_straddles_for_today),
                         ("monitor_vol_straddle", refresh_and_monitor_vol_straddles),

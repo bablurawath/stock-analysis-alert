@@ -1746,10 +1746,24 @@ def get_paper_portfolio(
                     if (not is_bear_trade and sig5 == "SELL") or (is_bear_trade and sig5 == "BUY"):
                         profit_reversal_hit = True
 
+            # 60-minute Stale-Trade Time-Stop: if a momentum trade fails to reach +0.4% (+5.0% for options)
+            # within 60 minutes of entry, exit early instead of holding dead chop until SL or EOD.
+            time_stop_hit = False
+            created_str = str(orig.get("created_at") or "").replace(" IST", "").strip()
+            if created_str:
+                try:
+                    entry_dt = datetime.strptime(created_str, "%d-%m-%Y %I:%M %p")
+                    held_mins = (now_ist.replace(tzinfo=None) - entry_dt).total_seconds() / 60.0
+                    min_peak_req = 5.0 if mode == "options" else 0.4
+                    if held_mins >= 60.0 and peak_pct < min_peak_req:
+                        time_stop_hit = True
+                except Exception:
+                    pass
+
             # Square off all intraday positions at 15:20 IST so no F&O/Options/Stock trades are left open overnight
             eod_close_needed = is_eod_squareoff_window
 
-            if eod_close_needed or p_pct <= eff_sl or p_pct >= tgt_pct or spot_sl_hit or trend_exit_hit or profit_reversal_hit:
+            if eod_close_needed or p_pct <= eff_sl or p_pct >= tgt_pct or spot_sl_hit or trend_exit_hit or profit_reversal_hit or time_stop_hit:
                 exit_px = float(et.get("current_price") or orig.get("entry_price") or 0.0)
                 orig["status"] = "CLOSED"
                 orig["exit_price"] = round(exit_px, 2)
@@ -1765,6 +1779,8 @@ def get_paper_portfolio(
                     orig["exit_reason"] = "AUTO_SPOT_SL"
                 elif trend_exit_hit:
                     orig["exit_reason"] = "AUTO_TREND_EXIT"
+                elif time_stop_hit:
+                    orig["exit_reason"] = "AUTO_TIME_STOP"
                 else:
                     orig["exit_reason"] = "AUTO_EOD_SQUAREOFF"
                 orig["closed_at"] = now_ist.strftime("%d-%m-%Y %I:%M %p IST")
@@ -1779,8 +1795,11 @@ def get_paper_portfolio(
                 latest_store[mode]["closed_trades"] = closed_trades
                 _save_paper_store(latest_store)
     elif refresh_live and enriched_trades:
-        # Even after market close, persist latest closing prices when explicitly refreshed
+        # After market close (or past 15:20 IST / prior session), persist closing prices AND square off any leftover OPEN intraday trades
         price_updated_any = False
+        auto_closed_any = False
+        today_cal_str = now_ist.strftime("%Y-%m-%d")
+        past_eod_cutoff = (now_ist.hour > 15 or (now_ist.hour == 15 and now_ist.minute >= 20))
         for idx, et in enumerate(enriched_trades):
             if et.get("status") != "OPEN":
                 continue
@@ -1791,10 +1810,24 @@ def get_paper_portfolio(
                 if et.get("spot_current"):
                     orig["spot_current"] = et["spot_current"]
                 price_updated_any = True
-        if price_updated_any:
+            t_date = str(orig.get("trade_date") or "")
+            if past_eod_cutoff or (t_date and t_date < today_cal_str):
+                exit_px = float(et.get("current_price") or orig.get("current_price") or orig.get("entry_price") or 0.0)
+                orig["status"] = "CLOSED"
+                orig["exit_price"] = round(exit_px, 2)
+                orig["current_price"] = round(exit_px, 2)
+                orig["realized_pnl"] = float(et.get("pnl") or 0.0)
+                orig["exit_reason"] = "AUTO_EOD_SQUAREOFF"
+                orig["closed_at"] = now_ist.strftime("%d-%m-%Y %I:%M %p IST")
+                closed_trades.append(dict(orig))
+                et.update(orig)
+                et["pnl"] = orig["realized_pnl"]
+                auto_closed_any = True
+        if price_updated_any or auto_closed_any:
             with _PAPER_STORE_LOCK:
                 latest_store = _load_paper_store()
                 latest_store[mode]["trades"] = trades
+                latest_store[mode]["closed_trades"] = closed_trades
                 _save_paper_store(latest_store)
 
     # Deduplicate closed_trades by id and compute Realized/Total P&L strictly for today's session_date
@@ -2000,7 +2033,7 @@ def scan_intraday_breaking_paper_trades(max_extra_per_day: int = 3) -> None:
     """
     global _LAST_INTRADAY_SCAN_TS
     now_ts = time.time()
-    if now_ts - _LAST_INTRADAY_SCAN_TS < 180:
+    if now_ts - _LAST_INTRADAY_SCAN_TS < 60:
         return
 
     now_ist = get_ist_now()
@@ -2022,8 +2055,12 @@ def scan_intraday_breaking_paper_trades(max_extra_per_day: int = 3) -> None:
             continue
 
         existing_trades = bucket.get("trades", [])
-        intraday_added = sum(1 for t in existing_trades if t.get("is_intraday_add"))
-        remaining_slots = max_extra_per_day - intraday_added
+        intraday_open = sum(1 for t in existing_trades if t.get("is_intraday_add") and t.get("status") == "OPEN")
+        intraday_total = sum(1 for t in existing_trades if t.get("is_intraday_add")) + sum(
+            1 for t in bucket.get("closed_trades", [])
+            if t.get("trade_date") == session_date and t.get("is_intraday_add")
+        )
+        remaining_slots = min(max_extra_per_day - intraday_open, 6 - intraday_total)
         if remaining_slots <= 0:
             continue
 
@@ -2148,13 +2185,14 @@ def scan_intraday_breaking_paper_trades(max_extra_per_day: int = 3) -> None:
                             continue
                         min_mv = 2.0 if m in ("fno", "options") else 2.5
                         max_mv = 5.5
+                        open_mv = ((cp - op) / op) * 100.0 if op > 0 else chg
                         if m == "stock":
-                            if not (min_mv <= chg <= max_mv and (op <= 0 or cp >= op)):
+                            if not (min_mv <= chg <= max_mv and open_mv >= 1.5):
                                 continue
                         else:
                             if not (min_mv <= abs(chg) <= max_mv):
                                 continue
-                            if op > 0 and ((chg < 0 and cp > op) or (chg > 0 and cp < op)):
+                            if (chg > 0 and open_mv < 1.5) or (chg < 0 and open_mv > -1.5):
                                 continue
                         # Range-extreme guard: avoid shorting an intraday bounce or buying a fading spike
                         if hi > lo:
@@ -2163,9 +2201,9 @@ def scan_intraday_breaking_paper_trades(max_extra_per_day: int = 3) -> None:
                                 continue
                             if chg > 0 and (hi - cp) > 0.30 * day_range:
                                 continue
-                        movers.append((sym, q, chg))
-                    movers.sort(key=lambda x: abs(x[2]), reverse=True)
-                    for sym, q, chg in movers[:10]:
+                        movers.append((sym, q, chg, open_mv))
+                    movers.sort(key=lambda x: abs(x[3]), reverse=True)
+                    for sym, q, chg, _open_mv in movers[:10]:
                         if len(chosen) >= remaining_slots:
                             break
                         tech = get_stock_technicals(sym) or {}
