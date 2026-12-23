@@ -977,6 +977,19 @@ def _select_optimal_option_contract(
         if real_ltp <= 0:
             # Skip illiquid/untraded strikes with 0 LTP
             continue
+        leg_oi = int(leg.get("openInterest") or 0)
+        if leg_oi <= 0:
+            continue
+        if "totalTradedVolume" in leg and int(leg.get("totalTradedVolume") or 0) <= 0:
+            continue
+        if "askQty" in leg and int(leg.get("askQty") or 0) <= 0:
+            # No seller available on the order book
+            continue
+        ask_px = float(leg.get("askPrice") or 0.0)
+        bid_px = float(leg.get("bidprice") or 0.0)
+        if ask_px > 0 and bid_px > 0 and ((ask_px - bid_px) / real_ltp) > 0.25:
+            # Skip illiquid wide-spread contracts (>25% bid-ask spread)
+            continue
 
         k_disp = int(k_float) if float(k_float).is_integer() else k_float
         nse_iv_pct = float(leg.get("impliedVolatility") or 0.0)
@@ -1051,7 +1064,14 @@ def _select_optimal_option_contract(
     if not evaluated:
         return {"unavailable": True}
 
-    pool = [e for e in evaluated if not e.get("oi_wall")] or evaluated
+    # Never enter an option with negative/zero expected ROI or extreme distorted IV (> 120%)
+    valid_ev = [e for e in evaluated if e["expected_roi_pct"] > 0 and e["iv_pct"] <= 120.0]
+    if not valid_ev:
+        return {"unavailable": True}
+
+    pool = [e for e in valid_ev if not e.get("oi_wall") and e["expected_roi_pct"] >= 15.0]
+    if not pool:
+        pool = [e for e in valid_ev if not e.get("oi_wall")] or valid_ev
     best = max(pool, key=lambda x: x["score"])
     g = best["greeks"]
     reason = (
@@ -2111,14 +2131,28 @@ def scan_intraday_breaking_paper_trades(max_extra_per_day: int = 3) -> None:
                         op = float(q.get("open_price") or 0.0)
                         hi = float(q.get("high") or 0.0)
                         lo = float(q.get("low") or 0.0)
-                        if cp <= 0 or (m == "stock" and cp < 25.0):
+                        if cp <= 0 or (m == "stock" and cp < 50.0):
+                            continue
+                        # Skip circuit-locked / zero-liquidity stocks (UC with 0 sellers or LC with 0 buyers)
+                        if hi > 0 and lo > 0 and hi == lo and cp == hi:
+                            continue
+                        uc_lim = float(q.get("upper_circuit") or 0.0)
+                        lc_lim = float(q.get("lower_circuit") or 0.0)
+                        if chg > 0 and ((uc_lim > 0 and cp >= uc_lim) or ("total_sell_qty" in q and int(q.get("total_sell_qty") or 0) <= 0)):
+                            continue
+                        if chg < 0 and ((lc_lim > 0 and cp <= lc_lim) or ("total_buy_qty" in q and int(q.get("total_buy_qty") or 0) <= 0)):
+                            continue
+                        if nifty_regime == "BULLISH" and chg < 0:
+                            continue
+                        if nifty_regime == "BEARISH" and chg > 0:
                             continue
                         min_mv = 2.0 if m in ("fno", "options") else 2.5
+                        max_mv = 5.5
                         if m == "stock":
-                            if not (min_mv <= chg <= 5.5 and (op <= 0 or cp >= op)):
+                            if not (min_mv <= chg <= max_mv and (op <= 0 or cp >= op)):
                                 continue
                         else:
-                            if not (min_mv <= abs(chg) <= 5.5):
+                            if not (min_mv <= abs(chg) <= max_mv):
                                 continue
                             if op > 0 and ((chg < 0 and cp > op) or (chg > 0 and cp < op)):
                                 continue
@@ -2142,22 +2176,18 @@ def scan_intraday_breaking_paper_trades(max_extra_per_day: int = 3) -> None:
                         if vol_r < min_vol:
                             continue
                         is_bear = (chg < 0)
-                        # 5m + 15m Supertrend alignment guard: avoid entering against active 5m reversal or 15m trend
+                        # 5m + 15m Supertrend alignment guard: require both timeframes to actively confirm direction
                         try:
                             from supertrend_scanner import check_symbol_supertrend_flip
+                            expected_sig = "SELL" if is_bear else "BUY"
                             st5 = check_symbol_supertrend_flip(sym, interval="5m", range_str="1d")
-                            if st5:
-                                sig5 = st5.get("signal", "")
-                                if (is_bear and sig5 == "BUY") or (not is_bear and sig5 == "SELL"):
-                                    continue
-                            if now_ist.hour >= 10:
-                                st15 = check_symbol_supertrend_flip(sym, interval="15m", range_str="5d")
-                                if st15:
-                                    sig15 = st15.get("signal", "")
-                                    if (is_bear and sig15 == "BUY") or (not is_bear and sig15 == "SELL"):
-                                        continue
+                            if not st5 or st5.get("signal", "") != expected_sig:
+                                continue
+                            st15 = check_symbol_supertrend_flip(sym, interval="15m", range_str="5d")
+                            if not st15 or st15.get("signal", "") != expected_sig:
+                                continue
                         except Exception:
-                            pass
+                            continue
                         seg_label = "Cash/Micro" if m == "stock" else "F&O"
                         chosen.append({
                             "symbol": sym,
@@ -2211,11 +2241,13 @@ def scan_intraday_breaking_paper_trades(max_extra_per_day: int = 3) -> None:
                     sym = (sw.get("symbol") or "").strip().upper()
                     sig = sw.get("signal", "BUY")
                     is_bear = (sig == "SELL")
+                    if (nifty_regime == "BULLISH" and is_bear) or (nifty_regime == "BEARISH" and not is_bear):
+                        continue
                     pinfo = get_open_and_live_price(sym)
                     prev_c = float(pinfo.get("prev_close") or 0.0)
                     open_p = float(pinfo.get("open_price") or 0.0)
                     curr_p = float(pinfo.get("current_price") or sw.get("cmp") or 0.0)
-                    if prev_c <= 0 or curr_p <= 0 or (m == "stock" and curr_p < 25.0):
+                    if prev_c <= 0 or curr_p <= 0 or (m == "stock" and curr_p < 50.0):
                         continue
                     day_chg = ((curr_p - prev_c) / prev_c) * 100.0
                     # Must be a genuine 2.5%–5.5% intraday shockwave aligned with 1H + 5m Supertrend & live candle
@@ -2226,13 +2258,12 @@ def scan_intraday_breaking_paper_trades(max_extra_per_day: int = 3) -> None:
                         continue
                     try:
                         from supertrend_scanner import check_symbol_supertrend_flip
+                        expected_sig = "SELL" if is_bear else "BUY"
                         st5 = check_symbol_supertrend_flip(sym, interval="5m", range_str="1d")
-                        if st5:
-                            sig5 = st5.get("signal", "")
-                            if (is_bear and sig5 == "BUY") or (not is_bear and sig5 == "SELL"):
-                                continue
+                        if not st5 or st5.get("signal", "") != expected_sig:
+                            continue
                     except Exception:
-                        pass
+                        continue
                     tech = get_stock_technicals(sym) or {}
                     vol_r = float(tech.get("vol_ratio") or sw.get("vol_ratio") or 0.0)
                     if vol_r < 2.0:

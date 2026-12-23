@@ -290,6 +290,10 @@ def get_batch_quotes(symbols: List[str]) -> Dict[str, Dict[str, float]]:
                     "low": round(low_p, 2),
                     "volume": vol,
                     "day_chg_pct": day_chg_pct,
+                    "total_buy_qty": int(q.get("total_buy_quantity") or 0),
+                    "total_sell_qty": int(q.get("total_sell_quantity") or 0),
+                    "upper_circuit": float(q.get("upper_circuit_limit") or 0.0),
+                    "lower_circuit": float(q.get("lower_circuit_limit") or 0.0),
                 }
         except Exception as e:
             print(f"[Upstox] Batch quote error: {e}")
@@ -364,12 +368,22 @@ def fetch_upstox_option_chain(symbol: str, expiry_date: Optional[str] = None) ->
                     "impliedVolatility": float(ce_g.get("iv") or 0.0),
                     "openInterest": int(ce_md.get("oi") or 0),
                     "changeinOpenInterest": int(ce_md.get("oi") or 0) - int(ce_md.get("prev_oi") or ce_md.get("oi") or 0),
+                    "totalTradedVolume": int(ce_md.get("volume") or 0),
+                    "bidprice": float(ce_md.get("bid_price") or 0.0),
+                    "bidQty": int(ce_md.get("bid_qty") or 0),
+                    "askPrice": float(ce_md.get("ask_price") or 0.0),
+                    "askQty": int(ce_md.get("ask_qty") or 0),
                 },
                 "PE": {
                     "lastPrice": float(pe_md.get("ltp") or 0.0),
                     "impliedVolatility": float(pe_g.get("iv") or 0.0),
                     "openInterest": int(pe_md.get("oi") or 0),
                     "changeinOpenInterest": int(pe_md.get("oi") or 0) - int(pe_md.get("prev_oi") or pe_md.get("oi") or 0),
+                    "totalTradedVolume": int(pe_md.get("volume") or 0),
+                    "bidprice": float(pe_md.get("bid_price") or 0.0),
+                    "bidQty": int(pe_md.get("bid_qty") or 0),
+                    "askPrice": float(pe_md.get("ask_price") or 0.0),
+                    "askQty": int(pe_md.get("ask_qty") or 0),
                 },
             }
             strikes.append(k)
