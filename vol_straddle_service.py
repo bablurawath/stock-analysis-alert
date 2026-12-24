@@ -185,6 +185,21 @@ def scan_top5_volume_5pct_movers(
     }
 
 
+def _leg_is_liquid(leg: Dict[str, Any]) -> bool:
+    ltp = float(leg.get("lastPrice") or 0.0)
+    if ltp <= 0 or int(leg.get("openInterest") or 0) <= 0:
+        return False
+    bid_qty = int(leg.get("bidQty") or 0)
+    ask_qty = int(leg.get("askQty") or 0)
+    if bid_qty > 0 and ask_qty <= 0:
+        return False
+    ask_px = float(leg.get("askPrice") or 0.0)
+    bid_px = float(leg.get("bidprice") or 0.0)
+    if ask_px > 0 and bid_px > 0 and ((ask_px - bid_px) / ltp) > 0.25:
+        return False
+    return True
+
+
 def _find_atm_ce_pe(symbol: str, spot_price: float) -> Optional[Dict[str, Any]]:
     oc = fetch_live_nse_option_chain(symbol)
     strikes = oc.get("strikes") or []
@@ -195,6 +210,15 @@ def _find_atm_ce_pe(symbol: str, spot_price: float) -> Optional[Dict[str, Any]]:
     if live_spot <= 0:
         return None
 
+    # Never enter a straddle when post-spike IV is already expensive (IVP >= 50%)
+    try:
+        from fno_service import get_iv_analytics
+        iv_info = get_iv_analytics(symbol, live_spot, chosen_be=0.0, avg_abs=5.0)
+        if int(iv_info.get("ivp_pct") or 50) >= 50:
+            return None
+    except Exception:
+        pass
+
     # Search ATM/near-ATM strikes so CE and PE have equal or near-equal premium (balanced risk/reward on both sides)
     sorted_strikes = sorted(strikes, key=lambda k: abs(k - live_spot))
     for min_ltp in (15.0, 5.0):
@@ -202,8 +226,12 @@ def _find_atm_ce_pe(symbol: str, spot_price: float) -> Optional[Dict[str, Any]]:
         same_candidates = []
         for k in sorted_strikes[:4]:
             row = rows_by_strike.get(k) or {}
-            ce_ltp = float((row.get("CE") or {}).get("lastPrice") or 0.0)
-            pe_ltp = float((row.get("PE") or {}).get("lastPrice") or 0.0)
+            ce_leg = row.get("CE") or {}
+            pe_leg = row.get("PE") or {}
+            if not (_leg_is_liquid(ce_leg) and _leg_is_liquid(pe_leg)):
+                continue
+            ce_ltp = float(ce_leg.get("lastPrice") or 0.0)
+            pe_ltp = float(pe_leg.get("lastPrice") or 0.0)
             if ce_ltp >= min_ltp and pe_ltp >= min_ltp:
                 diff_ratio = abs(ce_ltp - pe_ltp) / max(ce_ltp, pe_ltp)
                 same_candidates.append((diff_ratio, abs(ce_ltp - pe_ltp), k, ce_ltp, pe_ltp))
@@ -228,13 +256,19 @@ def _find_atm_ce_pe(symbol: str, spot_price: float) -> Optional[Dict[str, Any]]:
         for k_ce in sorted_strikes[:6]:
             if k_ce < live_spot * 0.995 or k_ce > live_spot * 1.03:
                 continue
-            ce_ltp = float(((rows_by_strike.get(k_ce) or {}).get("CE") or {}).get("lastPrice") or 0.0)
+            ce_leg = (rows_by_strike.get(k_ce) or {}).get("CE") or {}
+            if not _leg_is_liquid(ce_leg):
+                continue
+            ce_ltp = float(ce_leg.get("lastPrice") or 0.0)
             if ce_ltp < min_ltp:
                 continue
             for k_pe in sorted_strikes[:6]:
                 if k_pe > live_spot * 1.005 or k_pe < live_spot * 0.97:
                     continue
-                pe_ltp = float(((rows_by_strike.get(k_pe) or {}).get("PE") or {}).get("lastPrice") or 0.0)
+                pe_leg = (rows_by_strike.get(k_pe) or {}).get("PE") or {}
+                if not _leg_is_liquid(pe_leg):
+                    continue
+                pe_ltp = float(pe_leg.get("lastPrice") or 0.0)
                 if pe_ltp < min_ltp:
                     continue
                 diff_ratio = abs(ce_ltp - pe_ltp) / max(ce_ltp, pe_ltp)
@@ -459,11 +493,14 @@ def refresh_and_monitor_vol_straddles() -> None:
             changed = True
             continue
 
-        # 1b. Dead-flat theta bleed guard: if after 12:30 PM neither leg hit target and combined net P&L <= -15%, exit both
+        # 1b. Hard Combined Stop-Loss at -18% anytime + afternoon theta bleed guard at -15%
         is_afternoon = (now_ist.weekday() < 5) and (now_ist.hour > 12 or (now_ist.hour == 12 and now_ist.minute >= 30))
-        if is_afternoon and ce["status"] == "OPEN" and pe["status"] == "OPEN" and st["net_pnl_pct"] <= -15.0:
-            _close_leg(ce, "AUTO_THETA_BLEED_EXIT")
-            _close_leg(pe, "AUTO_THETA_BLEED_EXIT")
+        if ce["status"] == "OPEN" and pe["status"] == "OPEN" and (
+            st["net_pnl_pct"] <= -18.0 or (is_afternoon and st["net_pnl_pct"] <= -15.0)
+        ):
+            reason_tag = "AUTO_COMBINED_SL" if st["net_pnl_pct"] <= -18.0 else "AUTO_THETA_BLEED_EXIT"
+            _close_leg(ce, reason_tag)
+            _close_leg(pe, reason_tag)
             _compute_straddle_totals(st)
             changed = True
             continue
@@ -486,7 +523,7 @@ def refresh_and_monitor_vol_straddles() -> None:
                 continue
             if one_won:
                 # Tighter cutoff on losing side once winner is booked, or trail if recovering
-                if leg["pnl_pct"] <= -35.0:
+                if leg["pnl_pct"] <= -25.0:
                     _close_leg(leg, "AUTO_LOSING_LEG_CUTOFF")
                     changed = True
                 elif leg["peak_pnl_pct"] >= 15.0 and leg["pnl_pct"] <= leg["peak_pnl_pct"] - 12.0:

@@ -1628,7 +1628,7 @@ def get_paper_portfolio(
         if mode == "options":
             sl_pct, tgt_pct = -18.0, 40.0
         elif mode == "fno":
-            sl_pct, tgt_pct = -1.2, 2.5
+            sl_pct, tgt_pct = -0.8, 2.5
         else:
             sl_pct, tgt_pct = -2.0, 3.5
         is_eod_squareoff_window = (mode in ("fno", "options", "stock") and now_ist.hour == 15 and now_ist.minute >= 20)
