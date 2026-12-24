@@ -1681,29 +1681,38 @@ def get_paper_portfolio(
                 et["peak_pnl_pct"] = orig["peak_pnl_pct"]
                 peak_updated_any = True
 
-            # Mode-specific standalone trailing profit lock
+            # Mode-specific standalone trailing profit lock (with breakeven + 50% giveback protection)
             eff_sl = sl_pct
             exit_tag = "AUTO_SL"
             if mode == "options":
                 if peak_pct >= 30.0:
                     eff_sl = peak_pct - 6.0
                     exit_tag = "AUTO_TRAIL_STOP"
-                elif peak_pct >= 18.0:
-                    eff_sl = 10.0
+                elif peak_pct >= 15.0:
+                    eff_sl = max(10.0, peak_pct * 0.5)
+                    exit_tag = "AUTO_TRAIL_STOP"
+                elif peak_pct >= 10.0:
+                    eff_sl = 1.0
                     exit_tag = "AUTO_TRAIL_STOP"
             elif mode == "fno":
                 if peak_pct >= 1.2:
-                    eff_sl = peak_pct - 0.4
+                    eff_sl = max(peak_pct * 0.5, peak_pct - 0.4)
                     exit_tag = "AUTO_TRAIL_STOP"
-                elif peak_pct >= 0.6:
-                    eff_sl = 0.25
+                elif peak_pct >= 0.8:
+                    eff_sl = peak_pct * 0.5
+                    exit_tag = "AUTO_TRAIL_STOP"
+                elif peak_pct >= 0.5:
+                    eff_sl = 0.05
                     exit_tag = "AUTO_TRAIL_STOP"
             else:
                 if peak_pct >= 2.0:
-                    eff_sl = peak_pct - 0.7
+                    eff_sl = max(peak_pct * 0.5, peak_pct - 0.7)
                     exit_tag = "AUTO_TRAIL_STOP"
                 elif peak_pct >= 1.2:
-                    eff_sl = 0.4
+                    eff_sl = max(0.4, peak_pct * 0.5)
+                    exit_tag = "AUTO_TRAIL_STOP"
+                elif peak_pct >= 0.7:
+                    eff_sl = 0.05
                     exit_tag = "AUTO_TRAIL_STOP"
 
             spot_sl_hit = False
@@ -2185,13 +2194,13 @@ def scan_intraday_breaking_paper_trades(max_extra_per_day: int = 3) -> None:
                             continue
                         if chg < 0 and ((lc_lim > 0 and cp <= lc_lim) or (tsq > 0 and tbq <= 0)):
                             continue
-                        if nifty_regime == "BULLISH" and chg < 0:
-                            continue
-                        if nifty_regime == "BEARISH" and chg > 0:
-                            continue
                         min_mv = 2.0 if m in ("fno", "options") else 2.5
                         max_mv = 5.5
                         open_mv = ((cp - op) / op) * 100.0 if op > 0 else chg
+                        if nifty_regime == "BULLISH" and chg < 0 and open_mv > -2.5:
+                            continue
+                        if nifty_regime == "BEARISH" and chg > 0 and open_mv < 2.5:
+                            continue
                         if m == "stock":
                             if not (min_mv <= chg <= max_mv and open_mv >= 1.5):
                                 continue
@@ -2216,7 +2225,7 @@ def scan_intraday_breaking_paper_trades(max_extra_per_day: int = 3) -> None:
                         vol_r = float(tech.get("vol_ratio") or 0.0)
                         if abs(chg) > 5.2 and vol_r < 2.5:
                             continue
-                        min_vol = 2.0 if abs(chg) >= 3.0 else 1.5
+                        min_vol = 2.0 if abs(chg) >= 3.0 else 1.3
                         if vol_r < min_vol:
                             continue
                         is_bear = (chg < 0)
