@@ -251,10 +251,18 @@ def get_stock_technicals(symbol: str) -> Optional[Dict[str, Any]]:
         last_close = closes[-2] if len(closes) >= 2 else closes[-1]
         pivots = calculate_pivots(last_high, last_low, last_close)
 
-        # Estimate Delivery % and Smart Money Activity
+        # Estimate Delivery % and Smart Money Activity (normalize partial intraday volume to full-day pace)
         recent_vol = volumes[-1] if volumes else 100000
-        avg_vol = sum(volumes[-20:]) / max(1, len(volumes[-20:])) if volumes else 100000
-        vol_spike = round((recent_vol / avg_vol) if avg_vol > 0 else 1.0, 2)
+        hist_vols = volumes[-21:-1] if len(volumes) >= 2 else volumes
+        avg_vol = sum(hist_vols) / max(1, len(hist_vols)) if hist_vols else 100000
+        now_ist = datetime.now(timezone(timedelta(hours=5, minutes=30)))
+        eff_vol = recent_vol
+        if now_ist.weekday() < 5:
+            mins_from_open = (now_ist.hour * 60 + now_ist.minute) - (9 * 60 + 15)
+            if 1 <= mins_from_open < 375:
+                elapsed_frac = max(0.08, min(1.0, mins_from_open / 375.0))
+                eff_vol = recent_vol / elapsed_frac
+        vol_spike = round((eff_vol / avg_vol) if avg_vol > 0 else 1.0, 2)
 
         # Trend & Momentum Indicators: 20/50/200 EMA & Supertrend (10, 3)
         ema20 = calculate_ema(closes, 20)
