@@ -272,6 +272,8 @@ def _find_atm_ce_pe(symbol: str, spot_price: float) -> Optional[Dict[str, Any]]:
                 if pe_ltp < min_ltp:
                     continue
                 diff_ratio = abs(ce_ltp - pe_ltp) / max(ce_ltp, pe_ltp)
+                if diff_ratio > 0.20:
+                    continue
                 dist_sum = abs(k_ce - live_spot) + abs(k_pe - live_spot)
                 score = (dist_sum / max(live_spot, 1.0) > 0.025, diff_ratio > 0.15, dist_sum, diff_ratio, abs(ce_ltp - pe_ltp))
                 if best_pair is None or score < best_pair[0]:
@@ -291,10 +293,11 @@ def _find_atm_ce_pe(symbol: str, spot_price: float) -> Optional[Dict[str, Any]]:
                 "rows_by_strike": rows_by_strike,
             }
 
-        # 3. Fallback to closest same-strike if no pair matched
-        if same_candidates:
-            same_candidates.sort(key=lambda x: (x[0], x[1]))
-            _, _, k, ce_ltp, pe_ltp = same_candidates[0]
+        # 3. Fallback to closest same-strike only if CE & PE capital is still balanced (<= 20% diff)
+        balanced_fallback = [c for c in same_candidates if c[0] <= 0.20]
+        if balanced_fallback:
+            balanced_fallback.sort(key=lambda x: (x[0], x[1]))
+            _, _, k, ce_ltp, pe_ltp = balanced_fallback[0]
             sk = int(k) if float(k).is_integer() else k
             return {
                 "strike": sk,
