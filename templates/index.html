@@ -806,6 +806,14 @@
                                                             {t.avg_roi_pct > 0 ? `+${t.avg_roi_pct}%` : `${t.avg_roi_pct}%`}
                                                         </strong>
                                                         <span className="text-[8px] text-gray-500 font-mono block">{t.win_qtrs}/{t.total_qtrs} Qtrs</span>
+                                                        {t.entry_ce > 0 && t.entry_pe > 0 && (
+                                                            <span className={`text-[8px] font-mono block ${t.is_balanced ? 'text-emerald-400' : 'text-amber-400'}`}>
+                                                                ₹{t.entry_ce} / ₹{t.entry_pe} ({t.is_balanced ? 'CE≈PE' : `Δ${t.prem_diff_pct}%`})
+                                                            </span>
+                                                        )}
+                                                        {t.hist_backtest && (
+                                                            <span className="text-[8px] text-indigo-300 font-mono block mt-0.5">Upstox: {t.hist_backtest}</span>
+                                                        )}
                                                     </div>
                                                 );
                                             })}
@@ -813,6 +821,11 @@
                                         <div className="text-[10px] text-gray-400 leading-snug">
                                             {item.strike_setup.dte_optimizer.zone_tip}
                                         </div>
+                                        {item.strike_setup.dte_optimizer.hist_rule_tip && (
+                                            <div className="text-[10px] text-indigo-300/90 mt-1 pt-1 border-t border-indigo-500/20 leading-snug">
+                                                📊 {item.strike_setup.dte_optimizer.hist_rule_tip}
+                                            </div>
+                                        )}
                                     </div>
                                 )}
 
