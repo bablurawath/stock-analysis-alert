@@ -980,10 +980,14 @@ def _select_optimal_option_contract(
         leg_oi = int(leg.get("openInterest") or 0)
         if leg_oi <= 0:
             continue
-        if "totalTradedVolume" in leg and int(leg.get("totalTradedVolume") or 0) <= 0:
-            continue
-        if "askQty" in leg and int(leg.get("askQty") or 0) <= 0:
-            # No seller available on the order book
+        if "totalTradedVolume" in leg and leg.get("totalTradedVolume") is not None and int(leg.get("totalTradedVolume") or 0) <= 0:
+            # Only reject 0 volume if the feed actually reported volume on other legs or OI is tiny
+            if leg_oi < 50:
+                continue
+        bid_qty = int(leg.get("bidQty") or 0)
+        ask_qty = int(leg.get("askQty") or 0)
+        if bid_qty > 0 and ask_qty <= 0:
+            # Order-book depth is present and there are buyers with zero sellers
             continue
         ask_px = float(leg.get("askPrice") or 0.0)
         bid_px = float(leg.get("bidprice") or 0.0)
@@ -2175,9 +2179,11 @@ def scan_intraday_breaking_paper_trades(max_extra_per_day: int = 3) -> None:
                             continue
                         uc_lim = float(q.get("upper_circuit") or 0.0)
                         lc_lim = float(q.get("lower_circuit") or 0.0)
-                        if chg > 0 and ((uc_lim > 0 and cp >= uc_lim) or ("total_sell_qty" in q and int(q.get("total_sell_qty") or 0) <= 0)):
+                        tbq = int(q.get("total_buy_qty") or 0)
+                        tsq = int(q.get("total_sell_qty") or 0)
+                        if chg > 0 and ((uc_lim > 0 and cp >= uc_lim) or (tbq > 0 and tsq <= 0)):
                             continue
-                        if chg < 0 and ((lc_lim > 0 and cp <= lc_lim) or ("total_buy_qty" in q and int(q.get("total_buy_qty") or 0) <= 0)):
+                        if chg < 0 and ((lc_lim > 0 and cp <= lc_lim) or (tsq > 0 and tbq <= 0)):
                             continue
                         if nifty_regime == "BULLISH" and chg < 0:
                             continue
