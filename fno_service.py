@@ -714,6 +714,23 @@ def get_dte_optimal_strike(
         for name, short, offset in (("ATM (0% OTM)", "ATM", 0), ("1-Strike OTM", "1-OTM", 1), ("2-Strike OTM", "2-OTM", 2)):
             ce_idx = min(len(oc_strikes) - 1, atm_idx + offset)
             pe_idx = max(0, atm_idx - offset)
+            if offset == 2:
+                # Auto-balance 2-OTM CE & PE so both legs have near-equal premium (within 20%)
+                best_bal = None
+                for ci in range(max(atm_idx + 1, 0), min(len(oc_strikes), atm_idx + 4)):
+                    c_ltp = float(((oc_rows.get(oc_strikes[ci]) or {}).get("CE") or {}).get("lastPrice") or 0.0)
+                    if c_ltp <= 0:
+                        continue
+                    for pi in range(max(0, atm_idx - 3), min(atm_idx, len(oc_strikes))):
+                        p_ltp = float(((oc_rows.get(oc_strikes[pi]) or {}).get("PE") or {}).get("lastPrice") or 0.0)
+                        if p_ltp <= 0:
+                            continue
+                        dr = abs(c_ltp - p_ltp) / max(c_ltp, p_ltp)
+                        sc = (dr > 0.20, abs(ci - (atm_idx + 2)) + abs(pi - (atm_idx - 2)), dr)
+                        if best_bal is None or sc < best_bal[0]:
+                            best_bal = (sc, ci, pi)
+                if best_bal is not None:
+                    ce_idx, pe_idx = best_bal[1], best_bal[2]
             candidates.append({"name": name, "short": short, "steps": offset, "ce_k": oc_strikes[ce_idx], "pe_k": oc_strikes[pe_idx]})
     else:
         candidates = [
@@ -3396,20 +3413,24 @@ def broadcast_tomorrow_fno_results(force: bool = False) -> Dict[str, Any]:
     for r in results[:10]:
         setup = r.get("strike_setup") or {}
         vol = r.get("earnings_volatility") or {}
-        dec_badge = setup.get("decision_badge", "🟡 NEUTRAL")
         lbc = setup.get("live_broker_check", {})
-        iv_data = setup.get("iv_analytics", {})
-        early_tag = "⚠️ *EARLY ENTRY TODAY? (Intraday Filer)*\n" if r.get("early_entry_needed") else ""
+        dte_opt = setup.get("dte_optimizer") or {}
+        dte_days = int(dte_opt.get("dte_days") or 0)
+        t2_otm = next((t for t in (dte_opt.get("tier_comparison") or []) if t.get("short") == "2-OTM"), {})
+        strike_str = t2_otm.get("strikes_label") or setup.get("strikes_label", "N/A")
+        ce_p = t2_otm.get("entry_ce", 0)
+        pe_p = t2_otm.get("entry_pe", 0)
+        bal_tag = "CE≈PE ✅" if t2_otm.get("is_balanced") else f"Δ{t2_otm.get('prem_diff_pct', 0)}% ⚠️"
+        dte_tag = f"{dte_days}d ✅" if dte_days >= 5 else f"{dte_days}d ⚠️"
+        swing = float(vol.get("avg_abs_move", 2.2) or 2.2)
+        is_ok = (swing >= 4.0) and bool(t2_otm.get("is_balanced")) and (dte_days >= 5) and (not r.get("early_entry_needed"))
+        pick_tag = "✅ PICK" if is_ok else "⚠️ SKIP/CHECK"
 
         lines.append(
-            f"🎯 *{r['symbol']}* — {r['company_name'][:26]}\n"
-            f"💵 CMP: *₹{r['current_price']:,.1f}* | 4Q Avg Swing: *±{vol.get('avg_abs_move', 2.2)}%*\n"
-            f"🚦 *Signal*: [{dec_badge}]\n"
-            f"{early_tag}"
-            f"   ├ ⚡ Setup: *{setup.get('strikes_label', 'N/A')}*\n"
-            f"   ├ 🧮 *15-Sec Broker Check*: TAKE ≤ *₹{lbc.get('safe_edge_prem', 0)}* | SKIP > *₹{lbc.get('max_parity_prem', 0)}*\n"
-            f"   ├ 📉 IV & IVBP: *IV {iv_data.get('iv_pct', 30)}%* | *IVP {iv_data.get('ivp_pct', 50)}%* | *IVBP ±{iv_data.get('ivbp_pct', 2.5)}%*\n"
-            f"   └ ⏰ 5Q Filing Habit: *{setup.get('typical_filing_time', 'Post-Market')}*\n"
+            f"{pick_tag} *{r['symbol']}* | CMP ₹{r['current_price']:,.1f} | 4Q Swing: *±{swing}%* | {setup.get('typical_filing_time', 'Post-Market')}\n"
+            f"   ├ 🎯 *2-OTM:* *{strike_str}* (₹{ce_p} CE / ₹{pe_p} PE)\n"
+            f"   ├ ⚖️ {bal_tag} | DTE: {dte_tag} | Take ≤ *₹{lbc.get('safe_edge_prem', 0)}*\n"
+            f"   └ ⏰ Enter *3:15–3:20 PM* → Exit *T+1 10:30 AM* (SL *-20%*)\n"
             f"─────────────────────────"
         )
 
