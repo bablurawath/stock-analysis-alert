@@ -65,6 +65,8 @@ from paper_trading_service import (
     ensure_opening_paper_trades_for_today,
     scan_intraday_breaking_paper_trades,
     monitor_active_paper_trades,
+    get_daily_top1_stock_pick,
+    broadcast_daily_top1_pick,
 )
 from supertrend_scanner import (
     scan_nifty50_supertrend_breakouts,
@@ -209,6 +211,8 @@ def background_worker():
                     broadcast_upcoming_3day_iv_radar(force=False)
                 if now_ist.hour == 14 and now_ist.minute >= 30:
                     broadcast_tomorrow_fno_results(force=False)
+                if (now_ist.hour == 9 and now_ist.minute >= 35) or (now_ist.hour == 10 and now_ist.minute <= 15):
+                    broadcast_daily_top1_pick(force=False)
                 if 9 <= now_ist.hour <= 15:
                     broadcast_shockwave_alerts(force=False)
                     broadcast_nifty50_supertrend_alerts(force=False, interval="15m")
@@ -687,6 +691,11 @@ def api_st_flip_20_interval(interval: str = "15m"):
 @app.post("/api/st-flip-20/close/{trade_id}")
 def api_st_flip_20_close(trade_id: str):
     return _safe_json_response(close_st_flip_trade, trade_id=trade_id)
+
+
+@app.get("/api/daily-top1")
+def api_daily_top1(refresh: bool = False):
+    return _safe_json_response(get_daily_top1_stock_pick, refresh=refresh)
 
 
 @app.get("/api/sector-pulse")

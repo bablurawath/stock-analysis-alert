@@ -2391,3 +2391,175 @@ def monitor_active_paper_trades() -> None:
             get_paper_portfolio(mode=m, auto_create=False)
         except Exception as e:
             print(f"[Paper Trading] Monitor error for {m}: {e}")
+
+
+_TOP1_SENT_DATE = ""
+_TOP1_DAILY_CACHE: Dict[str, Any] = {}
+
+
+def get_daily_top1_stock_pick(refresh: bool = False) -> Dict[str, Any]:
+    """
+    Scans ALL NSE stocks (Large, Mid, Small, Micro >= ₹50) using Upstox batch quotes
+    and scores top movers on Volume Pace (>= 1.5x), Relative Strength vs NIFTY (>= 1.0%),
+    3-Day Range Breakout, Tight Consolidation, and 5m+15m Supertrend alignment.
+    Persists today's #1 pick so it stays displayed all day once found.
+    """
+    global _TOP1_DAILY_CACHE
+    now_ist = get_ist_now()
+    today_str = now_ist.strftime("%Y-%m-%d")
+
+    if not refresh:
+        if _TOP1_DAILY_CACHE.get("date") == today_str and _TOP1_DAILY_CACHE.get("pick"):
+            return _TOP1_DAILY_CACHE
+        try:
+            saved = load_kv_state("daily_top1_pick")
+            if isinstance(saved, dict) and saved.get("date") == today_str and saved.get("pick"):
+                _TOP1_DAILY_CACHE = saved
+                return saved
+        except Exception:
+            pass
+    try:
+        from upstox_client import get_access_token, get_all_nse_eq_symbols, get_batch_quotes, get_upstox_candles
+        from supertrend_scanner import check_symbol_supertrend_flip
+        if not get_access_token():
+            return {"status": "NO_TOKEN", "message": "Upstox token not connected", "pick": None}
+
+        all_syms = get_all_nse_eq_symbols()
+        quotes = get_batch_quotes(all_syms)
+        nifty_q = get_open_and_live_price("^NSEI")
+        n_pc = float(nifty_q.get("prev_close") or 0.0)
+        n_cp = float(nifty_q.get("current_price") or 0.0)
+        n_chg = ((n_cp - n_pc) / n_pc * 100.0) if (n_pc > 0 and n_cp > 0) else 0.0
+
+        pre_cands = []
+        for sym, q in quotes.items():
+            cp = float(q.get("current_price") or 0.0)
+            op = float(q.get("open_price") or 0.0)
+            hi = float(q.get("high") or 0.0)
+            lo = float(q.get("low") or 0.0)
+            chg = float(q.get("day_chg_pct") or 0.0)
+            if cp < 50.0 or not (1.5 <= abs(chg) <= 5.0):
+                continue
+            if hi > 0 and lo > 0 and hi == lo and cp == hi:
+                continue
+            uc_lim = float(q.get("upper_circuit") or 0.0)
+            lc_lim = float(q.get("lower_circuit") or 0.0)
+            tbq = int(q.get("total_buy_qty") or 0)
+            tsq = int(q.get("total_sell_qty") or 0)
+            if chg > 0 and ((uc_lim > 0 and cp >= uc_lim) or (tbq > 0 and tsq <= 0)):
+                continue
+            if chg < 0 and ((lc_lim > 0 and cp <= lc_lim) or (tsq > 0 and tbq <= 0)):
+                continue
+            open_mv = ((cp - op) / op * 100.0) if op > 0 else chg
+            if (chg > 0 and open_mv < 1.0) or (chg < 0 and open_mv > -1.0):
+                continue
+            if hi > lo:
+                dr = hi - lo
+                if (chg > 0 and (hi - cp) > 0.30 * dr) or (chg < 0 and (cp - lo) > 0.30 * dr):
+                    continue
+            rel_s = (chg - n_chg) if chg > 0 else (n_chg - chg)
+            if rel_s < 1.0:
+                continue
+            pre_cands.append((rel_s + abs(open_mv), sym, q, chg, open_mv, rel_s))
+
+        pre_cands.sort(key=lambda x: x[0], reverse=True)
+        scored = []
+        for _, sym, q, chg, open_mv, rel_s in pre_cands[:15]:
+            tech = get_stock_technicals(sym) or {}
+            vol_r = float(tech.get("vol_ratio") or 0.0)
+            if vol_r < 1.5:
+                continue
+            is_bear = chg < 0
+            exp_sig = "SELL" if is_bear else "BUY"
+            st5 = check_symbol_supertrend_flip(sym, interval="5m", range_str="1d")
+            st15 = check_symbol_supertrend_flip(sym, interval="15m", range_str="5d")
+            if not st5 or st5.get("signal") != exp_sig or not st15 or st15.get("signal") != exp_sig:
+                continue
+
+            # 3-day range breakout & consolidation check
+            broke_3d = False
+            p3_range_pct = 99.0
+            try:
+                d_bars = get_upstox_candles(sym, interval="1d", days=7)
+                prior = [b for b in d_bars if b["dt"].date() < now_ist.date()][-3:]
+                if len(prior) >= 2:
+                    p3_hi = max(b["h"] for b in prior)
+                    p3_lo = min(b["l"] for b in prior)
+                    prev_c = float(q.get("prev_close") or prior[-1]["c"])
+                    p3_range_pct = round(((p3_hi - p3_lo) / prev_c * 100.0), 2) if prev_c > 0 else 99.0
+                    cp = float(q.get("current_price") or 0.0)
+                    broke_3d = (cp < p3_lo) if is_bear else (cp > p3_hi)
+            except Exception:
+                pass
+
+            score = round(
+                (vol_r * 15.0)
+                + (rel_s * 10.0)
+                + (15.0 if broke_3d else 0.0)
+                + (10.0 if p3_range_pct <= 5.0 else 0.0),
+                1,
+            )
+            scored.append({
+                "symbol": sym,
+                "side": "SHORT" if is_bear else "LONG",
+                "is_fno": sym in NSE_FNO_SYMBOLS,
+                "cmp": q["current_price"],
+                "open_price": q["open_price"],
+                "day_chg_pct": chg,
+                "open_move_pct": round(open_mv, 2),
+                "rel_strength_vs_nifty": round(rel_s, 2),
+                "vol_ratio": vol_r,
+                "rsi": tech.get("rsi", 50.0),
+                "broke_3d_range": broke_3d,
+                "prior_3d_range_pct": p3_range_pct,
+                "score": score,
+                "sl_pct": -0.8 if sym in NSE_FNO_SYMBOLS else -1.5,
+                "target_pct": 2.5 if sym in NSE_FNO_SYMBOLS else 3.5,
+            })
+
+        scored.sort(key=lambda x: x["score"], reverse=True)
+        out = {
+            "status": "OK",
+            "date": today_str,
+            "scanned_at": now_ist.strftime("%d-%m-%Y %I:%M %p IST"),
+            "nifty_chg_pct": round(n_chg, 2),
+            "universe_scanned": len(quotes),
+            "pick": scored[0] if scored else None,
+            "runners_up": scored[1:4],
+        }
+        if out["pick"]:
+            _TOP1_DAILY_CACHE = out
+            try:
+                save_kv_state("daily_top1_pick", out)
+            except Exception:
+                pass
+        return out
+    except Exception as e:
+        return {"status": "ERROR", "message": str(e), "pick": None}
+
+
+def broadcast_daily_top1_pick(force: bool = False) -> Dict[str, Any]:
+    """Sends the #1 highest-conviction NSE stock of the day to Telegram at 09:35 AM IST."""
+    global _TOP1_SENT_DATE
+    now_ist = get_ist_now()
+    today_str = now_ist.strftime("%Y-%m-%d")
+    if not force and _TOP1_SENT_DATE == today_str:
+        return {"status": "SKIPPED", "message": "Already sent today"}
+    res = get_daily_top1_stock_pick()
+    pick = res.get("pick")
+    if not pick:
+        return {"status": "NO_PICK", "message": "No stock met all conviction criteria"}
+    from telegram_client import send_telegram_alert
+    seg = "F&O" if pick["is_fno"] else "CASH"
+    brk = "3D Breakout ✅" if pick["broke_3d_range"] else f"3D Range {pick['prior_3d_range_pct']}%"
+    msg = (
+        f"🏆 *DAILY #1 TOP PICK ({now_ist.strftime('%d-%b')})*\n"
+        f"🎯 *{pick['symbol']}* ({seg} | *{pick['side']}*) | CMP *₹{pick['cmp']}*\n"
+        f"   ├ 📊 Move: *{pick['day_chg_pct']:+.2f}%* (Open *{pick['open_move_pct']:+.2f}%*) | RS vs NIFTY: *+{pick['rel_strength_vs_nifty']}%*\n"
+        f"   ├ 🔥 Vol: *{pick['vol_ratio']}x* | RSI: *{pick['rsi']}* | {brk} | Score: *{pick['score']}*\n"
+        f"   └ 🛡️ SL: *{pick['sl_pct']}%* | Target: *+{pick['target_pct']}%* | Time-Stop: *60m*"
+    )
+    if send_telegram_alert(msg):
+        _TOP1_SENT_DATE = today_str
+        return {"status": "SUCCESS", "pick": pick}
+    return {"status": "FAILED", "pick": pick}

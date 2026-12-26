@@ -4487,6 +4487,8 @@
             const [loadingSector, setLoadingSector] = useState(false);
             const [scorecardData, setScorecardData] = useState(null);
             const [loadingScorecard, setLoadingScorecard] = useState(false);
+            const [dailyTop1, setDailyTop1] = useState(null);
+            const [loadingDailyTop1, setLoadingDailyTop1] = useState(false);
 
             const safeFetchJson = async (url, options = {}) => {
                 const res = await fetch(url, options);
@@ -4635,6 +4637,22 @@
                     setBroadcastingSwing(false);
                 }
             };
+
+            const fetchDailyTop1 = async (refresh = false) => {
+                setLoadingDailyTop1(true);
+                try {
+                    const json = await safeFetchJson(`/api/daily-top1?refresh=${refresh}`);
+                    setDailyTop1(json);
+                } catch (e) {
+                    console.error('Daily Top-1 fetch error:', e);
+                } finally {
+                    setLoadingDailyTop1(false);
+                }
+            };
+
+            useEffect(() => {
+                fetchDailyTop1(false);
+            }, []);
 
             const fetchScorecard = async () => {
                 setLoadingScorecard(true);
@@ -5529,6 +5547,53 @@
                                 </div>
                             </div>
                         )}
+                    </section>
+
+                    <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mb-4 w-full">
+                        <div className="bg-gradient-to-r from-amber-500/10 via-emerald-500/10 to-gray-900/80 border border-amber-500/40 rounded-2xl p-4 shadow-lg flex flex-col md:flex-row items-start md:items-center justify-between gap-3">
+                            <div className="flex items-start space-x-3.5">
+                                <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-amber-500 to-orange-600 text-white flex-shrink-0 flex items-center justify-center font-bold text-lg shadow-md shadow-amber-500/20">
+                                    🏆
+                                </div>
+                                <div>
+                                    <div className="flex items-center gap-2 flex-wrap">
+                                        <h3 className="text-sm font-bold text-white">Today's #1 Top Pick (All NSE • 09:35 AM)</h3>
+                                        {dailyTop1 && dailyTop1.pick ? (
+                                            <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded font-mono ${dailyTop1.pick.side === 'LONG' ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'bg-rose-500/20 text-rose-300 border border-rose-500/40'}`}>
+                                                {dailyTop1.pick.symbol} • {dailyTop1.pick.side} ({dailyTop1.pick.is_fno ? 'F&O' : 'CASH'})
+                                            </span>
+                                        ) : (
+                                            <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-gray-800 text-gray-400 border border-gray-700">
+                                                {loadingDailyTop1 ? 'Scanning...' : 'Waiting for 09:35 AM / Qualifying Breakout'}
+                                            </span>
+                                        )}
+                                    </div>
+                                    {dailyTop1 && dailyTop1.pick ? (
+                                        <div className="text-xs text-gray-300 mt-1 flex flex-wrap gap-x-4 gap-y-1 font-mono">
+                                            <span>CMP: <strong className="text-white">₹{dailyTop1.pick.cmp}</strong></span>
+                                            <span>Move: <strong className={dailyTop1.pick.day_chg_pct >= 0 ? 'text-emerald-400' : 'text-rose-400'}>{dailyTop1.pick.day_chg_pct >= 0 ? '+' : ''}{dailyTop1.pick.day_chg_pct}%</strong> (Open {dailyTop1.pick.open_move_pct >= 0 ? '+' : ''}{dailyTop1.pick.open_move_pct}%)</span>
+                                            <span>Vol: <strong className="text-amber-300">{dailyTop1.pick.vol_ratio}x</strong></span>
+                                            <span>RS vs NIFTY: <strong className="text-indigo-300">+{dailyTop1.pick.rel_strength_vs_nifty}%</strong></span>
+                                            <span>RSI: <strong className="text-white">{dailyTop1.pick.rsi}</strong></span>
+                                            <span>{dailyTop1.pick.broke_3d_range ? '3D Breakout ✅' : `3D Range ${dailyTop1.pick.prior_3d_range_pct}%`}</span>
+                                            <span>SL: <strong className="text-rose-400">{dailyTop1.pick.sl_pct}%</strong> | TGT: <strong className="text-emerald-400">+{dailyTop1.pick.target_pct}%</strong></span>
+                                            <span className="text-gray-400">Locked: {dailyTop1.scanned_at}</span>
+                                        </div>
+                                    ) : (
+                                        <p className="text-xs text-gray-400 mt-0.5">
+                                            Scans all NSE stocks (Large, Mid, Small, Micro ≥ ₹50) at 09:35 AM and locks the #1 highest-scoring setup here for the whole day.
+                                        </p>
+                                    )}
+                                </div>
+                            </div>
+                            <button
+                                onClick={() => fetchDailyTop1(true)}
+                                disabled={loadingDailyTop1}
+                                className="px-3 py-1.5 bg-gray-800 hover:bg-gray-700 text-amber-300 border border-amber-500/30 rounded-lg text-xs font-bold transition flex items-center space-x-1.5 flex-shrink-0">
+                                <i className={`fa-solid fa-arrows-rotate ${loadingDailyTop1 ? 'fa-spin' : ''}`}></i>
+                                <span>{loadingDailyTop1 ? 'Scanning...' : 'Scan Now'}</span>
+                            </button>
+                        </div>
                     </section>
 
                     <main ref={mainContentRef} className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-16 flex-1 w-full scroll-mt-20">
