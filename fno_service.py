@@ -3417,18 +3417,25 @@ def broadcast_tomorrow_fno_results(force: bool = False) -> Dict[str, Any]:
         dte_opt = setup.get("dte_optimizer") or {}
         dte_days = int(dte_opt.get("dte_days") or 0)
         t2_otm = next((t for t in (dte_opt.get("tier_comparison") or []) if t.get("short") == "2-OTM"), {})
-        strike_str = t2_otm.get("strikes_label") or setup.get("strikes_label", "N/A")
-        ce_p = t2_otm.get("entry_ce", 0)
-        pe_p = t2_otm.get("entry_pe", 0)
-        bal_tag = "CE≈PE ✅" if t2_otm.get("is_balanced") else f"Δ{t2_otm.get('prem_diff_pct', 0)}% ⚠️"
-        dte_tag = f"{dte_days}d ✅" if dte_days >= 5 else f"{dte_days}d ⚠️"
+        t1_otm = next((t for t in (dte_opt.get("tier_comparison") or []) if t.get("short") == "1-OTM"), {})
         swing = float(vol.get("avg_abs_move", 2.2) or 2.2)
-        is_ok = (swing >= 4.0) and bool(t2_otm.get("is_balanced")) and (dte_days >= 5) and (not r.get("early_entry_needed"))
+        cmp_val = float(r.get("current_price") or 0.0)
+        # Use 2-OTM for CMP >= 500; for high-momentum (<500 & Swing >= 5%), use 1-OTM
+        use_1otm = (cmp_val < 500.0) and bool(t1_otm)
+        pick_tier = t1_otm if use_1otm else t2_otm
+        tier_label = "1-OTM" if use_1otm else "2-OTM"
+        strike_str = pick_tier.get("strikes_label") or setup.get("strikes_label", "N/A")
+        ce_p = pick_tier.get("entry_ce", 0)
+        pe_p = pick_tier.get("entry_pe", 0)
+        bal_tag = "CE≈PE ✅" if pick_tier.get("is_balanced") else f"Δ{pick_tier.get('prem_diff_pct', 0)}% ⚠️"
+        dte_tag = f"{dte_days}d ✅" if dte_days >= 5 else f"{dte_days}d ⚠️"
+        min_swing_req = 5.0 if cmp_val < 500.0 else 4.0
+        is_ok = (swing >= min_swing_req) and bool(pick_tier.get("is_balanced")) and (dte_days >= 5) and (not r.get("early_entry_needed"))
         pick_tag = "✅ PICK" if is_ok else "⚠️ SKIP/CHECK"
 
         lines.append(
             f"{pick_tag} *{r['symbol']}* | CMP ₹{r['current_price']:,.1f} | 4Q Swing: *±{swing}%* | {setup.get('typical_filing_time', 'Post-Market')}\n"
-            f"   ├ 🎯 *2-OTM:* *{strike_str}* (₹{ce_p} CE / ₹{pe_p} PE)\n"
+            f"   ├ 🎯 *{tier_label}:* *{strike_str}* (₹{ce_p} CE / ₹{pe_p} PE)\n"
             f"   ├ ⚖️ {bal_tag} | DTE: {dte_tag} | Take ≤ *₹{lbc.get('safe_edge_prem', 0)}*\n"
             f"   └ ⏰ Enter *3:15–3:20 PM* → Exit *T+1 10:30 AM* (SL *-20%*)\n"
             f"─────────────────────────"
