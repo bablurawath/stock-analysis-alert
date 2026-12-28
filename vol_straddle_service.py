@@ -210,11 +210,12 @@ def _find_atm_ce_pe(symbol: str, spot_price: float) -> Optional[Dict[str, Any]]:
     if live_spot <= 0:
         return None
 
-    # Never enter a straddle when post-spike IV is already expensive (IVP >= 50%)
+    # Only block extreme IV crush traps (IVP >= 85%); 5%+ movers naturally sit at 50-75% IVP
     try:
         from fno_service import get_iv_analytics
         iv_info = get_iv_analytics(symbol, live_spot, chosen_be=0.0, avg_abs=5.0)
-        if int(iv_info.get("ivp_pct") or 50) >= 50:
+        ivp = iv_info.get("ivp_pct")
+        if ivp is not None and int(ivp) >= 85:
             return None
     except Exception:
         pass

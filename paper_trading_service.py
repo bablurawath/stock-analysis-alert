@@ -737,14 +737,14 @@ def select_top5_news_stocks(mode: str = "fno", force_refresh: bool = True) -> Li
 
     selected: List[Dict[str, Any]] = []
     seen = set()
-    # Reserve up to 2 slots for 1D Swing ST Breakouts when available so News + 1D Breakouts work together
+    # Reserve up to 2 slots for News+Trend so 1D Swing ST Breakout can also participate in Top 3
     for item in high_quality:
         sym = (item.get("symbol") or "").strip().upper()
         if not sym or sym in seen:
             continue
         seen.add(sym)
         selected.append(item)
-        if len(selected) >= 3:
+        if len(selected) >= 2:
             break
 
     # Scenario B (All Modes: Stock, F&O Futures, Options Buyer):
@@ -759,7 +759,7 @@ def select_top5_news_stocks(mode: str = "fno", force_refresh: bool = True) -> Li
             swing_res = scan_swing_supertrend_218(interval=interval_str, force_refresh=False, universe=target_uni)
             added_swing = 0
             for sw in swing_res.get("items", []):
-                if added_swing >= max_swing_slots or len(selected) >= 5:
+                if added_swing >= max_swing_slots or len(selected) >= 3:
                     break
                 sym = (sw.get("symbol") or "").strip().upper()
                 if not sym or sym in seen:
@@ -864,10 +864,10 @@ def select_top5_news_stocks(mode: str = "fno", force_refresh: bool = True) -> Li
     except Exception as e:
         print(f"[Paper Trading] Swing ST scenario error: {e}")
 
-    # If still < 5 and extra A+ News+Trend picks remain, fill up to 5
-    if len(selected) < 5:
+    # If still < 3 and extra A+ News+Trend picks remain, fill up to 3
+    if len(selected) < 3:
         for item in high_quality:
-            if len(selected) >= 5:
+            if len(selected) >= 3:
                 break
             sym = (item.get("symbol") or "").strip().upper()
             if not sym or sym in seen:
@@ -1382,7 +1382,7 @@ def auto_pick_and_buy_top5(mode: str = "fno", force_refresh: bool = True) -> Dic
             t for t in existing_bucket.get("trades", [])
             if t.get("trade_date") == session_date
         ]
-        if len(existing_today) >= 5:
+        if len(existing_today) >= 3:
             return get_paper_portfolio(mode=mode, auto_create=False)
 
     picks = select_top5_news_stocks(mode=mode, force_refresh=force_refresh)
@@ -1395,7 +1395,7 @@ def auto_pick_and_buy_top5(mode: str = "fno", force_refresh: bool = True) -> Dic
             t for t in existing_bucket.get("trades", [])
             if t.get("trade_date") == session_date
         ]
-        if len(existing_today) >= 5:
+        if len(existing_today) >= 3:
             return get_paper_portfolio(mode=mode, auto_create=False)
 
         if not picks and not existing_today:
@@ -1418,7 +1418,7 @@ def auto_pick_and_buy_top5(mode: str = "fno", force_refresh: bool = True) -> Dic
             if t.get("trade_date") == session_date
         )
         filtered_picks = [p for p in picks if (p.get("symbol") or "").strip().upper() not in existing_syms]
-        slots_needed = max(0, 5 - len(existing_today))
+        slots_needed = max(0, 3 - len(existing_today))
 
         if not filtered_picks or slots_needed <= 0:
             return get_paper_portfolio(mode=mode, auto_create=False)
@@ -1445,7 +1445,7 @@ def auto_pick_and_buy_top5(mode: str = "fno", force_refresh: bool = True) -> Dic
         )
         new_trades: List[Dict[str, Any]] = list(existing_today)
         for item in filtered_picks:
-            if len(new_trades) >= 5:
+            if len(new_trades) >= 3:
                 break
             sym = (item.get("symbol") or "").strip().upper()
             if not sym or sym in existing_syms:
@@ -2445,18 +2445,24 @@ def get_daily_top1_stock_pick(refresh: bool = False) -> Dict[str, Any]:
             chg = float(q.get("day_chg_pct") or 0.0)
             if cp < 50.0 or not (1.5 <= abs(chg) <= 5.0):
                 continue
+            is_fno_sym = sym in NSE_FNO_SYMBOLS
+            # Cash (non-F&O) stocks cannot be shorted reliably and 5% circuit-band stocks lock at ~4.9-5%
+            if chg < 0 and not is_fno_sym:
+                continue
+            if not is_fno_sym and abs(chg) >= 4.5:
+                continue
             if hi > 0 and lo > 0 and hi == lo and cp == hi:
                 continue
             uc_lim = float(q.get("upper_circuit") or 0.0)
             lc_lim = float(q.get("lower_circuit") or 0.0)
             tbq = int(q.get("total_buy_qty") or 0)
             tsq = int(q.get("total_sell_qty") or 0)
-            if chg > 0 and ((uc_lim > 0 and cp >= uc_lim) or (tbq > 0 and tsq <= 0)):
+            if chg > 0 and ((uc_lim > 0 and cp >= uc_lim * 0.99) or (tbq > 0 and tsq <= 0)):
                 continue
-            if chg < 0 and ((lc_lim > 0 and cp <= lc_lim) or (tsq > 0 and tbq <= 0)):
+            if chg < 0 and ((lc_lim > 0 and cp <= lc_lim * 1.01) or (tsq > 0 and tbq <= 0)):
                 continue
             open_mv = ((cp - op) / op * 100.0) if op > 0 else chg
-            if (chg > 0 and open_mv < 1.0) or (chg < 0 and open_mv > -1.0):
+            if (chg > 0 and not (1.0 <= open_mv <= 4.0)) or (chg < 0 and not (-4.0 <= open_mv <= -1.0)):
                 continue
             if hi > lo:
                 dr = hi - lo

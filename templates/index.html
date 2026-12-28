@@ -192,7 +192,7 @@
                                     type="button"
                                     onClick={onSelectFnoPaper}
                                     className={`inline-flex items-center space-x-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-bold border transition duration-200 whitespace-nowrap ${activeFilter === 'FNO_PAPER_TRADING' ? 'bg-gradient-to-r from-emerald-600 to-teal-500 text-white border-emerald-400 shadow-lg shadow-emerald-500/25' : 'bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 hover:text-white border-emerald-500/30'}`}
-                                    title="Top 5 F&O Futures Paper Trading">
+                                    title="Top 3 F&O Futures Paper Trading">
                                     <i className="fa-solid fa-bolt text-xs"></i>
                                     <span className="hidden sm:inline">F&amp;O Paper Trading</span>
                                     <span className="sm:hidden">F&amp;O Paper</span>
@@ -201,7 +201,7 @@
                                     type="button"
                                     onClick={onSelectOptionsPaper}
                                     className={`inline-flex items-center space-x-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-bold border transition duration-200 whitespace-nowrap ${activeFilter === 'OPTIONS_PAPER_TRADING' ? 'bg-gradient-to-r from-purple-600 to-fuchsia-500 text-white border-purple-400 shadow-lg shadow-purple-500/25' : 'bg-purple-500/10 hover:bg-purple-500/20 text-purple-300 hover:text-white border-purple-500/30'}`}
-                                    title="Top 5 F&O Option Buyer Paper Trading (BUY CE / BUY PE)">
+                                    title="Top 3 F&O Option Buyer Paper Trading (BUY CE / BUY PE)">
                                     <i className="fa-solid fa-layer-group text-xs"></i>
                                     <span className="hidden sm:inline">Options Buyer</span>
                                     <span className="sm:hidden">Options</span>
@@ -210,7 +210,7 @@
                                     type="button"
                                     onClick={onSelectStockPaper}
                                     className={`inline-flex items-center space-x-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-bold border transition duration-200 whitespace-nowrap ${activeFilter === 'STOCK_PAPER_TRADING' ? 'bg-gradient-to-r from-indigo-600 to-blue-500 text-white border-indigo-400 shadow-lg shadow-indigo-500/25' : 'bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-300 hover:text-white border-indigo-500/30'}`}
-                                    title="Top 5 Cash Stock Paper Trading (Includes Non-F&O)">
+                                    title="Top 3 Cash Stock Paper Trading (Includes Non-F&O)">
                                     <i className="fa-solid fa-wallet text-xs"></i>
                                     <span className="hidden sm:inline">Stock Paper Trading</span>
                                     <span className="sm:hidden">Stock Paper</span>
@@ -2094,10 +2094,10 @@
                                 </div>
                                 <div className="text-[11px] text-gray-400 mt-0.5">
                                     {data?.market_status?.label || (isOptionsMode
-                                        ? 'Top 5 NSE F&O Option Buyer (BUY CE / BUY PE) executed at real market open/live spot'
+                                        ? 'Top 3 NSE F&O Option Buyer (BUY CE / BUY PE) executed at real market open/live spot'
                                         : isFnoMode
-                                        ? 'Top 5 NSE F&O Futures executed at real market open/live price'
-                                        : 'Top 5 Stocks executed at real market open/live price')}
+                                        ? 'Top 3 NSE F&O Futures executed at real market open/live price'
+                                        : 'Top 3 Stocks executed at real market open/live price')}
                                 </div>
                             </div>
 
@@ -2126,7 +2126,7 @@
                                 disabled={loading}
                                 className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition flex items-center space-x-1.5">
                                 <i className={`fa-solid fa-wand-magic-sparkles ${loading ? 'fa-spin' : ''}`}></i>
-                                <span>Auto-Pick Top 5</span>
+                                <span>Auto-Pick Top 3</span>
                             </button>
                             <button
                                 type="button"
@@ -2156,7 +2156,7 @@
                         ) : trades.length === 0 ? (
                             <div className="text-center py-14 text-gray-400">
                                 <p className="text-sm font-medium text-gray-300">No open positions</p>
-                                <p className="text-xs text-gray-500 mt-1">Click "Auto-Pick Top 5" to open today's news-based trades.</p>
+                                <p className="text-xs text-gray-500 mt-1">Click "Auto-Pick Top 3" to open today's news-based trades.</p>
                             </div>
                         ) : (
                             <div className="overflow-x-auto">
