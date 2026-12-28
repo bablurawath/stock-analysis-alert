@@ -604,6 +604,8 @@ def upsert_paper_trades_history(mode: str, trades: List[Dict[str, Any]]) -> None
         if not tid or not sym or not t_date:
             continue
         status = str(t.get("status") or "OPEN").upper()
+        if status == "PENDING_OPEN":
+            continue
         entry_px = float(t.get("entry_price") or 0.0)
         exit_px = float(t.get("exit_price") or t.get("current_price") or entry_px)
         qty = int(t.get("quantity") or 0)
@@ -631,7 +633,7 @@ def upsert_paper_trades_history(mode: str, trades: List[Dict[str, Any]]) -> None
             str(t.get("news_source") or t.get("source") or ""),
             str(t.get("news_headline") or t.get("headline") or "")[:240],
             int(t.get("conviction_score") or 0),
-            str(t.get("opened_at") or ""),
+            str(t.get("opened_at") or t.get("created_at") or ""),
             str(t.get("closed_at") or ""),
         ))
 
@@ -665,6 +667,7 @@ def upsert_paper_trades_history(mode: str, trades: List[Dict[str, Any]]) -> None
                                 pnl = EXCLUDED.pnl,
                                 pnl_pct = EXCLUDED.pnl_pct,
                                 exit_reason = EXCLUDED.exit_reason,
+                                opened_at = CASE WHEN COALESCE(paper_trade_history.opened_at, '') = '' THEN EXCLUDED.opened_at ELSE paper_trade_history.opened_at END,
                                 closed_at = EXCLUDED.closed_at,
                                 updated_at = CURRENT_TIMESTAMP
                             WHERE paper_trade_history.status <> 'CLOSED'
@@ -695,6 +698,7 @@ def upsert_paper_trades_history(mode: str, trades: List[Dict[str, Any]]) -> None
                     pnl = excluded.pnl,
                     pnl_pct = excluded.pnl_pct,
                     exit_reason = excluded.exit_reason,
+                    opened_at = CASE WHEN COALESCE(paper_trade_history.opened_at, '') = '' THEN excluded.opened_at ELSE paper_trade_history.opened_at END,
                     closed_at = excluded.closed_at,
                     updated_at = CURRENT_TIMESTAMP
                 WHERE paper_trade_history.status <> 'CLOSED'
@@ -753,6 +757,8 @@ def get_paper_trade_history(mode: Optional[str] = None, limit: int = 200) -> Dic
                 records = [dict(r) for r in q_rows]
         except Exception as e:
             print(f"[DB] SQLite get_paper_trade_history error: {e}")
+
+    records = [r for r in records if str(r.get("status") or "").upper() != "PENDING_OPEN"]
 
     by_day: Dict[str, Dict[str, Any]] = {}
     total_amt = 0.0

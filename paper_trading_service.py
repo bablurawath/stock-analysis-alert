@@ -1260,6 +1260,7 @@ def _build_trade_from_catalyst(
         "range_pct": item.get("range_pct", 50.0),
         "chart_closes": price_info.get("chart_closes", []),
         "created_at": get_ist_now().strftime("%d-%m-%Y %I:%M %p IST"),
+        "opened_at": get_ist_now().strftime("%d-%m-%Y %I:%M %p IST") if status == "OPEN" else "",
     }
     trade_obj.update(extra_fields)
     return trade_obj
@@ -1475,11 +1476,11 @@ def get_paper_portfolio(
     store = _load_paper_store()
     bucket = store.get(mode) or _empty_bucket()
 
-    before_1130 = now_ist.hour < 11 or (now_ist.hour == 11 and now_ist.minute < 30)
+    before_1445 = (now_ist.hour * 60 + now_ist.minute) <= (14 * 60 + 45)
     has_today_closed = any(t.get("trade_date") == session_date for t in bucket.get("closed_trades", []))
     if auto_create and (
         bucket.get("trade_date") != session_date
-        or (not bucket.get("trades") and before_1130 and not has_today_closed)
+        or (not bucket.get("trades") and before_1445 and not has_today_closed)
     ):
         return auto_pick_and_buy_top5(mode=mode, force_refresh=False)
 
@@ -1599,6 +1600,7 @@ def get_paper_portfolio(
                             t["entry_note"] = f"09:30+ Confirmed @ ₹{round(float(exec_spot), 2)} (Open ₹{round(float(real_open), 2)})"
                         t["trade_date"] = session_date
                         t["status"] = "OPEN"
+                        t["opened_at"] = now_ist.strftime("%d-%m-%Y %I:%M %p IST")
                         t["notional_value"] = round(t["entry_price"] * int(t.get("quantity") or 0), 2)
                         t["est_margin"] = round(t["notional_value"] * (0.20 if mode == "fno" else 1.0), 2)
                         activated = True
@@ -1762,7 +1764,7 @@ def get_paper_portfolio(
             # 60-minute Stale-Trade Time-Stop: if a momentum trade fails to reach +0.4% (+5.0% for options)
             # within 60 minutes of entry, exit early instead of holding dead chop until SL or EOD.
             time_stop_hit = False
-            created_str = str(orig.get("created_at") or "").replace(" IST", "").strip()
+            created_str = str(orig.get("opened_at") or orig.get("created_at") or "").replace(" IST", "").strip()
             if created_str:
                 try:
                     entry_dt = datetime.strptime(created_str, "%d-%m-%Y %I:%M %p")
@@ -2024,9 +2026,12 @@ def ensure_opening_paper_trades_for_today() -> None:
             bucket.get("trade_date") == session_date
             and any(t.get("status") == "PENDING_OPEN" for t in bucket.get("trades", []))
         )
+        has_today_closed = any(
+            t.get("trade_date") == session_date for t in bucket.get("closed_trades", [])
+        )
         if has_pending_today:
             get_paper_portfolio(mode=m, auto_create=False)
-        elif bucket.get("trade_date") != session_date or (not bucket.get("trades") and mins <= (11 * 60 + 30)):
+        elif bucket.get("trade_date") != session_date or (not bucket.get("trades") and not has_today_closed):
             try:
                 auto_pick_and_buy_top5(mode=m, force_refresh=True)
                 print(f"[Paper Trading] Auto-entered Top 5 {m.upper()} trades at market open ({session_date}).")
