@@ -715,6 +715,7 @@ def select_top5_news_stocks(mode: str = "fno", force_refresh: bool = True) -> Li
             continue
         direction = (x.get("classification") or {}).get("direction", "MODERATE_BULLISH")
         is_bearish = "BEARISH" in direction
+        sent_abs = abs(int((x.get("sentiment_analysis") or {}).get("score", 0) or 0))
         # Cash equity (stock mode): LONG-only, avoid < ₹25 penny-stock traps & vague "General Updates"
         if mode == "stock":
             if is_bearish or float(x.get("current_price") or 0.0) < 25.0:
@@ -723,7 +724,6 @@ def select_top5_news_stocks(mode: str = "fno", force_refresh: bool = True) -> Li
                 continue
         # Never fight NIFTY regime using RSS blog news; only allow counter-NIFTY from official NSE/BSE filings
         vs_nifty = any(t.startswith("Vs NIFTY") for t in tags)
-        sent_abs = abs(int((x.get("sentiment_analysis") or {}).get("score", 0) or 0))
         sev = (x.get("classification") or {}).get("severity", "NORMAL")
         src_upper = (x.get("source") or "").upper()
         is_official_filing = ("NSE" in src_upper or "BSE" in src_upper)
@@ -755,7 +755,12 @@ def select_top5_news_stocks(mode: str = "fno", force_refresh: bool = True) -> Li
         from supertrend_scanner import scan_swing_supertrend_218
         uni = "fno" if mode in ("fno", "options") else "cash"
 
-        def _append_swing_picks(interval_str: str, max_swing_slots: int, target_uni: str) -> None:
+        def _append_swing_picks(
+            interval_str: str,
+            max_swing_slots: int,
+            target_uni: str,
+            allow_continuation: bool = False,
+        ) -> None:
             swing_res = scan_swing_supertrend_218(interval=interval_str, force_refresh=False, universe=target_uni)
             added_swing = 0
             for sw in swing_res.get("items", []):
@@ -772,10 +777,11 @@ def select_top5_news_stocks(mode: str = "fno", force_refresh: bool = True) -> Li
                 sw_score = int(sw.get("swing_score") or 0)
                 is_fresh_flip = bool(sw.get("is_a_plus"))
                 vol_r = float(sw.get("vol_ratio") or 0.0)
-                # Strict Win-Rate Gate: only fresh Supertrend flips (is_a_plus) with real volume;
-                # never stuff stale 'all_ticks' continuations (20% historical WR)
+                # Prefer fresh Supertrend flips (is_a_plus); only allow high-conviction continuations
+                # (score >= 72, strong volume, and live candle aligned) as fallback when 0 picks exist.
                 if not is_fresh_flip:
-                    continue
+                    if not allow_continuation or sw_score < 72:
+                        continue
                 if mode == "options" and vol_r < 2.0:
                     continue
                 if mode in ("fno", "stock") and vol_r < 1.8:
@@ -853,14 +859,21 @@ def select_top5_news_stocks(mode: str = "fno", force_refresh: bool = True) -> Li
                     "news_ts": now_ist.timestamp(),
                 })
 
-        # Cap Swing ST to max 2 fresh-flip slots (never force-fill 5 slots with weak Swing ST picks)
-        _append_swing_picks("1d", 2, uni)
+        # Cap Swing ST to max 2 fresh-flip slots; if 0 picks exist on a no-flip day,
+        # fall back to high-conviction (score >= 72, vol >= 1.8x/2.0x) live-aligned continuations.
+        _append_swing_picks("1d", 2, uni, allow_continuation=False)
         if mode == "stock" and len(selected) == 0:
-            _append_swing_picks("1d", 1, "all")
+            _append_swing_picks("1d", 1, "all", allow_continuation=False)
         if len(selected) < 2:
-            _append_swing_picks("1h", 1, uni)
+            _append_swing_picks("1h", 1, uni, allow_continuation=False)
         if mode == "stock" and len(selected) == 0:
-            _append_swing_picks("1h", 1, "all")
+            _append_swing_picks("1h", 1, "all", allow_continuation=False)
+        if len(selected) == 0:
+            _append_swing_picks("1d", 2, uni, allow_continuation=True)
+            if len(selected) < 2:
+                _append_swing_picks("1h", 1, uni, allow_continuation=True)
+            if mode == "stock" and len(selected) == 0:
+                _append_swing_picks("1d", 1, "all", allow_continuation=True)
     except Exception as e:
         print(f"[Paper Trading] Swing ST scenario error: {e}")
 
@@ -2414,8 +2427,12 @@ def get_daily_top1_stock_pick(refresh: bool = False) -> Dict[str, Any]:
     today_str = now_ist.strftime("%Y-%m-%d")
 
     if not refresh:
-        if _TOP1_DAILY_CACHE.get("date") == today_str and _TOP1_DAILY_CACHE.get("pick"):
-            return _TOP1_DAILY_CACHE
+        if _TOP1_DAILY_CACHE.get("date") == today_str:
+            if _TOP1_DAILY_CACHE.get("pick"):
+                return _TOP1_DAILY_CACHE
+            # Short 5-min TTL when no pick was found so /api/daily-top1 doesn't re-scan 2000+ stocks on every request
+            if (time.time() - float(_TOP1_DAILY_CACHE.get("_ts") or 0.0)) < 300:
+                return _TOP1_DAILY_CACHE
         try:
             saved = load_kv_state("daily_top1_pick")
             if isinstance(saved, dict) and saved.get("date") == today_str and saved.get("pick"):
@@ -2537,9 +2554,10 @@ def get_daily_top1_stock_pick(refresh: bool = False) -> Dict[str, Any]:
             "universe_scanned": len(quotes),
             "pick": scored[0] if scored else None,
             "runners_up": scored[1:4],
+            "_ts": time.time(),
         }
+        _TOP1_DAILY_CACHE = out
         if out["pick"]:
-            _TOP1_DAILY_CACHE = out
             try:
                 save_kv_state("daily_top1_pick", out)
             except Exception:

@@ -221,8 +221,11 @@ def _find_atm_ce_pe(symbol: str, spot_price: float) -> Optional[Dict[str, Any]]:
         pass
 
     # Search ATM/near-ATM strikes so CE and PE have equal or near-equal premium (balanced risk/reward on both sides)
+    # Scale min_ltp for low-priced F&O stocks (e.g. YESBANK ~₹21, SUZLON ~₹32) so ATM options aren't filtered out
     sorted_strikes = sorted(strikes, key=lambda k: abs(k - live_spot))
-    for min_ltp in (15.0, 5.0):
+    hi_min_ltp = min(15.0, max(1.0, round(live_spot * 0.008, 2)))
+    lo_min_ltp = min(5.0, max(0.4, round(live_spot * 0.003, 2)))
+    for min_ltp in (hi_min_ltp, lo_min_ltp):
         # 1. Prefer same-strike ATM where CE & PE premiums are within 15% of each other
         same_candidates = []
         for k in sorted_strikes[:4]:
@@ -356,7 +359,7 @@ def auto_enter_vol_straddles(
     min_move_pct: float = 5.0,
 ) -> Dict[str, Any]:
     """
-    Scans Top 5 F&O volume >= 5% movers and buys BOTH ATM CE + ATM PE for each.
+    Scans Top 5 F&O volume >= 5% movers and enters up to 3 ATM CE + ATM PE straddles.
     """
     store = _load_store()
     eff_target = float(target_pct if target_pct is not None else store.get("target_pct", 28.0))
@@ -375,11 +378,13 @@ def auto_enter_vol_straddles(
 
     added = []
     for m in scan.get("top5", []):
+        if len(added) >= 3:
+            break
         sym = m["symbol"]
         if sym in active_syms:
             continue
         open_slots = sum(1 for s in store["straddles"] if s.get("status") in ("OPEN", "PARTIAL"))
-        if open_slots >= 5:
+        if open_slots >= 3:
             break
         atm = _find_atm_ce_pe(sym, m["current_price"])
         if not atm:
@@ -630,7 +635,7 @@ def reset_vol_straddles() -> Dict[str, Any]:
 
 def ensure_opening_vol_straddles_for_today() -> None:
     """
-    Automatically enters Yesterday's Top 5 Volume Movers (ATM CE + ATM PE)
+    Automatically enters up to 3 of Yesterday's Top Volume Movers (ATM CE + ATM PE)
     once per market day between 09:20 AM and 14:30 PM IST.
     """
     now_ist = get_ist_now()
