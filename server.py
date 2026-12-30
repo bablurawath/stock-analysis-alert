@@ -243,8 +243,6 @@ def paper_monitor_worker():
                     tasks.extend([
                         ("intraday_paper_scan", lambda: scan_intraday_breaking_paper_trades(max_extra_per_day=3)),
                         ("monitor_paper", monitor_active_paper_trades),
-                        ("ensure_vol_straddle", ensure_opening_vol_straddles_for_today),
-                        ("monitor_vol_straddle", refresh_and_monitor_vol_straddles),
                         ("st_flip_20", scan_and_process_st_flip_20),
                         ("rvnl_watch", broadcast_rvnl_watch_alerts),
                     ])
@@ -286,12 +284,33 @@ def index_supertrend_1m_worker():
         time.sleep(30)
 
 
+def vol_straddle_worker():
+    """Dedicated worker for Vol Straddle so 200-stock paper/news scans never starve 09:20 AM straddle entry."""
+    while True:
+        try:
+            now_ist = get_ist_now()
+            if now_ist.weekday() < 5 and 9 <= now_ist.hour <= 15:
+                try:
+                    ensure_opening_vol_straddles_for_today()
+                except Exception as e:
+                    print(f"[VolStraddle Worker:ensure Error] {e}")
+                try:
+                    refresh_and_monitor_vol_straddles()
+                except Exception as e:
+                    print(f"[VolStraddle Worker:monitor Error] {e}")
+        except Exception as e:
+            print(f"[VolStraddle Worker Error] {e}")
+        time.sleep(45)
+
+
 @app.on_event("startup")
 def on_startup():
     worker_thread = threading.Thread(target=background_worker, daemon=True)
     worker_thread.start()
     paper_thread = threading.Thread(target=paper_monitor_worker, daemon=True)
     paper_thread.start()
+    vol_straddle_thread = threading.Thread(target=vol_straddle_worker, daemon=True)
+    vol_straddle_thread.start()
     index_1m_thread = threading.Thread(target=index_supertrend_1m_worker, daemon=True)
     index_1m_thread.start()
     keepalive_thread = threading.Thread(target=keepalive_worker, daemon=True)

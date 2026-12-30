@@ -760,6 +760,7 @@ def select_top5_news_stocks(mode: str = "fno", force_refresh: bool = True) -> Li
             max_swing_slots: int,
             target_uni: str,
             allow_continuation: bool = False,
+            relaxed_fallback: bool = False,
         ) -> None:
             swing_res = scan_swing_supertrend_218(interval=interval_str, force_refresh=False, universe=target_uni)
             added_swing = 0
@@ -777,22 +778,21 @@ def select_top5_news_stocks(mode: str = "fno", force_refresh: bool = True) -> Li
                 sw_score = int(sw.get("swing_score") or 0)
                 is_fresh_flip = bool(sw.get("is_a_plus"))
                 vol_r = float(sw.get("vol_ratio") or 0.0)
-                # Prefer fresh Supertrend flips (is_a_plus); only allow high-conviction continuations
-                # (score >= 72, strong volume, and live candle aligned) as fallback when 0 picks exist.
+                min_score = 68 if relaxed_fallback else 72
                 if not is_fresh_flip:
-                    if not allow_continuation or sw_score < 72:
+                    if not (allow_continuation or relaxed_fallback) or sw_score < min_score:
                         continue
-                if mode == "options" and vol_r < 2.0:
-                    continue
-                if mode in ("fno", "stock") and vol_r < 1.8:
+                min_vol = 1.5 if relaxed_fallback else (2.0 if mode == "options" else 1.8)
+                if vol_r < min_vol:
                     continue
                 sig = sw.get("signal", "BUY")
                 if mode == "stock" and sig != "BUY":
                     continue
-                if nifty_regime == "BULLISH" and sig == "SELL":
-                    continue
-                if nifty_regime == "BEARISH" and sig == "BUY":
-                    continue
+                if not relaxed_fallback:
+                    if nifty_regime == "BULLISH" and sig == "SELL":
+                        continue
+                    if nifty_regime == "BEARISH" and sig == "BUY":
+                        continue
                 # Live candle alignment & chasing guard:
                 # 1. Non-flipped trend picks must be green/red on today's live candle vs open & prev_close
                 # 2. Skip if already stretched > 3.5% from prev_close or > 2.0% from today's open
@@ -800,18 +800,20 @@ def select_top5_news_stocks(mode: str = "fno", force_refresh: bool = True) -> Li
                 prev_c = float(pinfo.get("prev_close") or 0.0)
                 open_p = float(pinfo.get("open_price") or 0.0)
                 curr_p = float(pinfo.get("current_price") or sw.get("current_price") or 0.0)
-                if not is_fresh_flip and open_p > 0 and curr_p > 0:
+                if not is_fresh_flip and not relaxed_fallback and open_p > 0 and curr_p > 0:
                     if sig == "BUY" and not (curr_p >= open_p and (prev_c <= 0 or curr_p >= prev_c)):
                         continue
                     if sig == "SELL" and not (curr_p <= open_p and (prev_c <= 0 or curr_p <= prev_c)):
                         continue
+                max_day_mv = 4.5 if relaxed_fallback else 3.5
+                max_open_mv = 3.0 if relaxed_fallback else 2.0
                 if prev_c > 0 and curr_p > 0:
                     day_move = ((curr_p - prev_c) / prev_c) * 100.0
-                    if (sig == "BUY" and day_move > 3.5) or (sig == "SELL" and day_move < -3.5):
+                    if (sig == "BUY" and day_move > max_day_mv) or (sig == "SELL" and day_move < -max_day_mv):
                         continue
                 if open_p > 0 and curr_p > 0:
                     open_move = ((curr_p - open_p) / open_p) * 100.0
-                    if (sig == "BUY" and open_move > 2.0) or (sig == "SELL" and open_move < -2.0):
+                    if (sig == "BUY" and open_move > max_open_mv) or (sig == "SELL" and open_move < -max_open_mv):
                         continue
                 is_buy = (sig == "BUY")
                 seen.add(sym)
@@ -874,6 +876,10 @@ def select_top5_news_stocks(mode: str = "fno", force_refresh: bool = True) -> Li
                 _append_swing_picks("1h", 1, uni, allow_continuation=True)
             if mode == "stock" and len(selected) == 0:
                 _append_swing_picks("1d", 1, "all", allow_continuation=True)
+        if len(selected) == 0:
+            _append_swing_picks("1d", 2, uni, relaxed_fallback=True)
+            if len(selected) < 2:
+                _append_swing_picks("1h", 1, uni, relaxed_fallback=True)
     except Exception as e:
         print(f"[Paper Trading] Swing ST scenario error: {e}")
 
@@ -2020,6 +2026,9 @@ def prepare_premarket_paper_trades_for_today() -> None:
                 print(f"[Paper Trading] Pre-market rescan error for {m}: {e}")
 
 
+_LAST_EMPTY_ATTEMPT_TS: Dict[str, float] = {}
+
+
 def ensure_opening_paper_trades_for_today() -> None:
     """
     Called by background_worker from 09:15 AM IST onwards on market days.
@@ -2033,6 +2042,7 @@ def ensure_opening_paper_trades_for_today() -> None:
         return
     session_date = _get_display_session_date(now_ist)
     store = _load_paper_store()
+    now_ts = time.time()
     for m in ("fno", "options", "stock"):
         bucket = store.get(m) or _empty_bucket()
         has_pending_today = (
@@ -2045,10 +2055,15 @@ def ensure_opening_paper_trades_for_today() -> None:
         if has_pending_today:
             get_paper_portfolio(mode=m, auto_create=False)
         elif bucket.get("trade_date") != session_date or (not bucket.get("trades") and not has_today_closed):
+            if now_ts - float(_LAST_EMPTY_ATTEMPT_TS.get(m, 0.0)) < 300:
+                continue
             try:
-                auto_pick_and_buy_top5(mode=m, force_refresh=True)
-                print(f"[Paper Trading] Auto-entered Top 5 {m.upper()} trades at market open ({session_date}).")
+                res = auto_pick_and_buy_top5(mode=m, force_refresh=True)
+                if not res.get("trades"):
+                    _LAST_EMPTY_ATTEMPT_TS[m] = now_ts
+                print(f"[Paper Trading] Auto-entered Top 3 {m.upper()} trades at market open ({session_date}).")
             except Exception as e:
+                _LAST_EMPTY_ATTEMPT_TS[m] = now_ts
                 print(f"[Paper Trading] Auto-entry error for {m}: {e}")
 
 
