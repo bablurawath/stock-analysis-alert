@@ -4473,6 +4473,20 @@
             const [fnoPaperPortfolio, setFnoPaperPortfolio] = useState(null);
             const [optionsPaperPortfolio, setOptionsPaperPortfolio] = useState(null);
             const [stockPaperPortfolio, setStockPaperPortfolio] = useState(null);
+            const [showDedicationFlash, setShowDedicationFlash] = useState(false);
+
+            useEffect(() => {
+                try {
+                    const todayKey = new Date().toLocaleDateString('en-CA');
+                    const storageKey = 'dedicated_santigopal_date';
+                    if (localStorage.getItem(storageKey) !== todayKey) {
+                        localStorage.setItem(storageKey, todayKey);
+                        setShowDedicationFlash(true);
+                        const timer = setTimeout(() => setShowDedicationFlash(false), 5000);
+                        return () => clearTimeout(timer);
+                    }
+                } catch (e) {}
+            }, []);
             const [loadingPaper, setLoadingPaper] = useState(false);
             const [volStraddleData, setVolStraddleData] = useState(null);
             const [loadingVolStraddle, setLoadingVolStraddle] = useState(false);
@@ -5049,6 +5063,20 @@
 
             return (
                 <div className="flex-1 flex flex-col">
+                    {showDedicationFlash && (
+                        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 px-5 py-2.5 rounded-full bg-slate-900/95 border border-amber-400/50 shadow-2xl shadow-amber-500/20 backdrop-blur-md flex items-center space-x-2.5 text-sm font-semibold text-amber-200 animate-pulse">
+                            <i className="fa-solid fa-heart text-rose-400 text-xs"></i>
+                            <span>Dedicated to Santigopal</span>
+                            <button
+                                type="button"
+                                onClick={() => setShowDedicationFlash(false)}
+                                className="ml-1 text-gray-400 hover:text-white text-xs"
+                                aria-label="Close"
+                            >
+                                <i className="fa-solid fa-xmark"></i>
+                            </button>
+                        </div>
+                    )}
                     <Navbar
                         activeFilter={activeFilter}
                         onSelectFnoPaper={() => { setActiveFilter('FNO_PAPER_TRADING'); fetchPaperPortfolio('fno'); requestAnimationFrame(() => mainContentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }}
