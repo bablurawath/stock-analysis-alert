@@ -70,19 +70,22 @@ def _fetch_yesterday_move_and_vol(symbol: str) -> Optional[Dict[str, Any]]:
         live_cmp_hint = None
 
         # Primary: Official NSE 1D candles from Upstox v2
+        has_upstox = False
         try:
-            from upstox_client import get_upstox_candles
-            u_bars = get_upstox_candles(symbol, interval="1d", days=40)
-            if len(u_bars) >= 3:
-                bars = [(b["dt"].date(), b["c"], b["v"]) for b in u_bars]
-                live_cmp_hint = bars[-1][1]
+            from upstox_client import get_access_token, get_upstox_candles
+            has_upstox = bool(get_access_token())
+            if has_upstox:
+                u_bars = get_upstox_candles(symbol, interval="1d", days=40)
+                if len(u_bars) >= 3:
+                    bars = [(b["dt"].date(), b["c"], b["v"]) for b in u_bars]
+                    live_cmp_hint = bars[-1][1]
         except Exception:
             pass
 
-        # Fallback: Yahoo Finance 1d candles
-        if len(bars) < 3:
+        # Fallback: Yahoo Finance 1d candles (only when Upstox is not connected, to avoid 218x slow Yahoo timeouts)
+        if len(bars) < 3 and not has_upstox:
             req = urllib.request.Request(url, headers=YAHOO_HEADERS)
-            with urllib.request.urlopen(req, timeout=8) as resp:
+            with urllib.request.urlopen(req, timeout=3) as resp:
                 payload = json.loads(resp.read().decode())
             res_list = payload.get("chart", {}).get("result", [])
             if not res_list:
@@ -135,18 +138,27 @@ def _fetch_yesterday_move_and_vol(symbol: str) -> Optional[Dict[str, Any]]:
         return None
 
 
+_LAST_VOL_SCAN_CACHE: Dict[str, Any] = {"ts": 0.0, "data": None}
+
+
 def scan_top5_volume_5pct_movers(
     min_move_pct: float = 5.0,
     min_vol_ratio: float = 1.2,
     top_n: int = 5,
+    force_refresh: bool = False,
 ) -> Dict[str, Any]:
     """
     Scans all NSE F&O stocks for YESTERDAY's >= 5% movers (5%, 6%, 7%, 8%+) backed by volume,
     and returns the Top 5 for today's Day-2 Hedged CE+PE Straddle.
     """
+    now_ts = time.time()
+    cached = _LAST_VOL_SCAN_CACHE.get("data")
+    if not force_refresh and cached and (now_ts - float(_LAST_VOL_SCAN_CACHE.get("ts") or 0.0)) < 600:
+        return cached
+
     raw_movers: List[Dict[str, Any]] = []
     all_scanned: List[Dict[str, Any]] = []
-    with ThreadPoolExecutor(max_workers=14) as ex:
+    with ThreadPoolExecutor(max_workers=6) as ex:
         for item in ex.map(_fetch_yesterday_move_and_vol, list(NSE_FNO_SYMBOLS)):
             if item:
                 item["rank_score"] = round(item["abs_chg_pct"] * max(1.0, item["vol_ratio"]), 2)
@@ -176,13 +188,17 @@ def scan_top5_volume_5pct_movers(
     candidates.sort(key=lambda x: (x["abs_chg_pct"] >= min_move_pct, x["vol_ratio"] >= min_vol_ratio, x["rank_score"]), reverse=True)
     top5 = candidates[:top_n]
 
-    return {
+    out = {
         "source": "Yesterday (T-1) F&O Close + Vol",
         "scanned_at": get_ist_now().strftime("%d-%m-%Y %I:%M %p IST"),
         "min_move_pct": min_move_pct,
         "total_5pct_movers": len(raw_movers),
         "top5": top5,
     }
+    if all_scanned:
+        _LAST_VOL_SCAN_CACHE["ts"] = time.time()
+        _LAST_VOL_SCAN_CACHE["data"] = out
+    return out
 
 
 def _leg_is_liquid(leg: Dict[str, Any]) -> bool:

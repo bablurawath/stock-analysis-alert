@@ -2058,7 +2058,7 @@ def ensure_opening_paper_trades_for_today() -> None:
             if now_ts - float(_LAST_EMPTY_ATTEMPT_TS.get(m, 0.0)) < 300:
                 continue
             try:
-                res = auto_pick_and_buy_top5(mode=m, force_refresh=True)
+                res = auto_pick_and_buy_top5(mode=m, force_refresh=False)
                 if not res.get("trades"):
                     _LAST_EMPTY_ATTEMPT_TS[m] = now_ts
                 print(f"[Paper Trading] Auto-entered Top 3 {m.upper()} trades at market open ({session_date}).")
