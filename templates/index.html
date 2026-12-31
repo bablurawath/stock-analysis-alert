@@ -4482,7 +4482,7 @@
                     if (localStorage.getItem(storageKey) !== todayKey) {
                         localStorage.setItem(storageKey, todayKey);
                         setShowDedicationFlash(true);
-                        const timer = setTimeout(() => setShowDedicationFlash(false), 5000);
+                        const timer = setTimeout(() => setShowDedicationFlash(false), 9000);
                         return () => clearTimeout(timer);
                     }
                 } catch (e) {}
@@ -5064,13 +5064,15 @@
             return (
                 <div className="flex-1 flex flex-col">
                     {showDedicationFlash && (
-                        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 px-5 py-2.5 rounded-full bg-slate-900/95 border border-amber-400/50 shadow-2xl shadow-amber-500/20 backdrop-blur-md flex items-center space-x-2.5 text-sm font-semibold text-amber-200 animate-pulse">
-                            <i className="fa-solid fa-heart text-rose-400 text-xs"></i>
-                            <span>Dedicated to Santigopal</span>
+                        <div className="fixed top-6 left-1/2 -translate-x-1/2 z-50 px-7 py-4 rounded-2xl bg-gradient-to-r from-amber-950/95 via-slate-900/95 to-rose-950/95 border-2 border-amber-400/80 shadow-[0_0_35px_rgba(251,191,36,0.45)] backdrop-blur-md flex items-center space-x-3.5 text-lg sm:text-xl font-extrabold tracking-wide text-amber-200 animate-pulse">
+                            <i className="fa-solid fa-heart text-rose-400 text-lg"></i>
+                            <span className="bg-gradient-to-r from-amber-200 via-yellow-100 to-rose-200 bg-clip-text text-transparent">
+                                Dedicated to Santigopal
+                            </span>
                             <button
                                 type="button"
                                 onClick={() => setShowDedicationFlash(false)}
-                                className="ml-1 text-gray-400 hover:text-white text-xs"
+                                className="ml-2 text-amber-300/80 hover:text-white text-sm"
                                 aria-label="Close"
                             >
                                 <i className="fa-solid fa-xmark"></i>
