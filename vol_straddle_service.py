@@ -1,3 +1,4 @@
+import hashlib
 import json
 import threading
 import time
@@ -667,10 +668,19 @@ def reset_vol_straddles() -> Dict[str, Any]:
     return {"status": "SUCCESS", "portfolio": get_vol_straddle_portfolio(refresh_live=False)}
 
 
+def _get_vol_straddle_code_version() -> str:
+    try:
+        return hashlib.md5(Path(__file__).read_bytes()).hexdigest()[:12]
+    except Exception:
+        return "v1"
+
+
 def ensure_opening_vol_straddles_for_today() -> None:
     """
-    Automatically enters up to 3 of Yesterday's Top Volume Movers (ATM CE + ATM PE)
+    Automatically enters up to 3 of Yesterday's Top Volume Movers (1-OTM / ATM CE + PE)
     once per market day between 09:20 AM and 14:30 PM IST.
+    If vol_straddle_service.py code changed after a new deploy, wipes ONLY today's prior
+    straddles (preserving past History) and re-picks fresh for today.
     """
     now_ist = get_ist_now()
     if now_ist.weekday() >= 5:
@@ -680,6 +690,14 @@ def ensure_opening_vol_straddles_for_today() -> None:
         return
     today_iso = now_ist.strftime("%Y-%m-%d")
     store = _load_store()
+    code_ver = _get_vol_straddle_code_version()
+    if store.get("code_version") != code_ver:
+        store["straddles"] = [s for s in store.get("straddles", []) if s.get("trade_date") != today_iso]
+        if store.get("last_auto_entry_date") == today_iso:
+            store["last_auto_entry_date"] = None
+        store["code_version"] = code_ver
+        _save_store(store)
+        print(f"[VolStraddle] Code changed ({code_ver}); cleared today's ({today_iso}) straddles for fresh re-pick.")
     if store.get("last_auto_entry_date") == today_iso:
         return
     try:
@@ -687,6 +705,7 @@ def ensure_opening_vol_straddles_for_today() -> None:
         if res.get("added"):
             latest = _load_store()
             latest["last_auto_entry_date"] = today_iso
+            latest["code_version"] = code_ver
             _save_store(latest)
     except Exception as e:
         print(f"[VolStraddle] auto-entry error: {e}")
