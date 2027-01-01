@@ -1496,8 +1496,12 @@ def auto_pick_and_buy_top5(mode: str = "fno", force_refresh: bool = True) -> Dic
             t.get("symbol") for t in existing_bucket.get("closed_trades", [])
             if t.get("trade_date") == session_date
         )
+        closed_today_count = sum(
+            1 for t in existing_bucket.get("closed_trades", [])
+            if t.get("trade_date") == session_date
+        )
         filtered_picks = [p for p in picks if (p.get("symbol") or "").strip().upper() not in existing_syms]
-        slots_needed = max(0, 3 - len(existing_today))
+        slots_needed = max(0, 3 - len(existing_today) - closed_today_count)
 
         if not filtered_picks or slots_needed <= 0:
             return get_paper_portfolio(mode=mode, auto_create=False)
@@ -1522,9 +1526,13 @@ def auto_pick_and_buy_top5(mode: str = "fno", force_refresh: bool = True) -> Dic
             t.get("symbol") for t in existing_bucket.get("closed_trades", [])
             if t.get("trade_date") == session_date
         )
+        closed_today_count = sum(
+            1 for t in existing_bucket.get("closed_trades", [])
+            if t.get("trade_date") == session_date
+        )
         new_trades: List[Dict[str, Any]] = list(existing_today)
         for item in filtered_picks:
-            if len(new_trades) >= 3:
+            if len(new_trades) + closed_today_count >= 3:
                 break
             sym = (item.get("symbol") or "").strip().upper()
             if not sym or sym in existing_syms:
@@ -2095,23 +2103,20 @@ def ensure_opening_paper_trades_for_today() -> None:
     now_ts = time.time()
     for m in ("fno", "options", "stock"):
         bucket = store.get(m) or _empty_bucket()
-        has_pending_today = (
-            bucket.get("trade_date") == session_date
-            and any(t.get("status") == "PENDING_OPEN" for t in bucket.get("trades", []))
-        )
-        has_today_closed = any(
-            t.get("trade_date") == session_date for t in bucket.get("closed_trades", [])
-        )
+        today_open = [t for t in bucket.get("trades", []) if t.get("trade_date") == session_date]
+        today_closed = [t for t in bucket.get("closed_trades", []) if t.get("trade_date") == session_date]
+        has_pending_today = any(t.get("status") == "PENDING_OPEN" for t in today_open)
+        total_today = len(today_open) + len(today_closed)
         if has_pending_today:
             get_paper_portfolio(mode=m, auto_create=False)
-        elif bucket.get("trade_date") != session_date or (not bucket.get("trades") and not has_today_closed):
+        elif bucket.get("trade_date") != session_date or (not today_open and total_today < 3):
             if now_ts - float(_LAST_EMPTY_ATTEMPT_TS.get(m, 0.0)) < 300:
                 continue
             try:
                 res = auto_pick_and_buy_top5(mode=m, force_refresh=False)
                 if not res.get("trades"):
                     _LAST_EMPTY_ATTEMPT_TS[m] = now_ts
-                print(f"[Paper Trading] Auto-entered Top 3 {m.upper()} trades at market open ({session_date}).")
+                print(f"[Paper Trading] Auto-entered Top 3 {m.upper()} trades ({session_date}).")
             except Exception as e:
                 _LAST_EMPTY_ATTEMPT_TS[m] = now_ts
                 print(f"[Paper Trading] Auto-entry error for {m}: {e}")
@@ -2166,7 +2171,7 @@ def scan_intraday_breaking_paper_trades(max_extra_per_day: int = 3) -> None:
             if t.get("trade_date") == session_date
         )
         if m in ("fno", "options"):
-            raw_pool = get_high_impact_news_catalysts(force_refresh=True, include_case_studies=False)
+            raw_pool = get_high_impact_news_catalysts(force_refresh=False, include_case_studies=False)
             pool = [
                 c for c in raw_pool
                 if c.get("is_fno")
