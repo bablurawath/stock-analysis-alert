@@ -168,7 +168,7 @@ def scan_top5_volume_5pct_movers(
 
     raw_movers: List[Dict[str, Any]] = []
     all_scanned: List[Dict[str, Any]] = []
-    with ThreadPoolExecutor(max_workers=12) as ex:
+    with ThreadPoolExecutor(max_workers=20) as ex:
         for item in ex.map(_fetch_yesterday_move_and_vol, list(NSE_FNO_SYMBOLS)):
             if item:
                 item["rank_score"] = round(item["abs_chg_pct"] * max(1.0, item["vol_ratio"]), 2)

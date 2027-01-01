@@ -8,8 +8,14 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 import requests
+from requests.adapters import HTTPAdapter
 
 from database import load_kv_state, save_kv_state
+
+_HTTP_SESSION = requests.Session()
+_HTTP_ADAPTER = HTTPAdapter(pool_connections=32, pool_maxsize=32)
+_HTTP_SESSION.mount("https://", _HTTP_ADAPTER)
+_HTTP_SESSION.mount("http://", _HTTP_ADAPTER)
 
 IST = timezone(timedelta(hours=5, minutes=30))
 UPSTOX_AUTH_URL = "https://api.upstox.com/v2/login/authorization/dialog"
@@ -484,13 +490,13 @@ def get_upstox_candles(symbol: str, interval: str = "5m", days: int = 10) -> Lis
         from urllib.parse import quote
         enc_key = quote(ikey, safe="")
         hist_url = f"https://api.upstox.com/v2/historical-candle/{enc_key}/{up_iv}/{to_date}/{from_date}"
-        r_hist = requests.get(hist_url, headers=headers, timeout=5 if iv == "1d" else 10)
+        r_hist = _HTTP_SESSION.get(hist_url, headers=headers, timeout=5 if iv == "1d" else 10)
         if r_hist.ok:
             raw_all.extend((r_hist.json().get("data") or {}).get("candles") or [])
 
         if iv != "1d":
             intra_url = f"https://api.upstox.com/v2/historical-candle/intraday/{enc_key}/{up_iv}"
-            r_intra = requests.get(intra_url, headers=headers, timeout=8)
+            r_intra = _HTTP_SESSION.get(intra_url, headers=headers, timeout=8)
             if r_intra.ok:
                 raw_all.extend((r_intra.json().get("data") or {}).get("candles") or [])
     except Exception as e:
