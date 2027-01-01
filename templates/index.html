@@ -2528,13 +2528,30 @@
         // 4D2. 5%+ F&O VOLUME MOVER STRADDLE (BUY BOTH ATM CE + PE, 25-30% EXIT)
         // ====================================================================
         function VolStraddleView({ data, loading, onRefresh, onAutoEnter, onChangeTarget, onCloseLeg, onReset }) {
+            const [dateTab, setDateTab] = useState('TODAY');
             const [statusFilter, setStatusFilter] = useState('ALL');
             const [symFilter, setSymFilter] = useState('ALL');
-            const summary = data?.summary || {};
             const straddles = data?.straddles || [];
             const lastScan = data?.last_scan || null;
             const top5 = lastScan?.top5 || [];
             const targetPct = Number(data?.target_pct || 28);
+            const todayIso = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+            const todayStraddles = straddles.filter((s) => s.trade_date === todayIso);
+            const historyStraddles = straddles.filter((s) => s.trade_date !== todayIso);
+            const activeStraddles = dateTab === 'TODAY' ? todayStraddles : historyStraddles;
+
+            const tabInvested = activeStraddles.reduce((acc, s) => acc + Number(s.total_invested || 0), 0);
+            const tabPnl = activeStraddles.reduce((acc, s) => acc + Number(s.net_pnl || 0), 0);
+            const tabPnlPct = tabInvested > 0 ? (tabPnl / tabInvested) * 100 : 0;
+            const tabOpen = activeStraddles.filter((s) => s.status === 'OPEN').length;
+            const tabPartial = activeStraddles.filter((s) => s.status === 'PARTIAL').length;
+            const tabClosed = activeStraddles.filter((s) => s.status === 'CLOSED').length;
+            const tabResolved = activeStraddles.filter((s) => s.status === 'CLOSED' || s.status === 'PARTIAL');
+            const tabWinners = tabResolved.filter((s) => Number(s.net_pnl || 0) > 0).length;
+            const tabWinRate = tabResolved.length > 0 ? (tabWinners / tabResolved.length) * 100 : 0;
+            const tabCeWins = activeStraddles.filter((s) => s.ce_leg?.status === 'CLOSED' && Number(s.ce_leg?.pnl || 0) > 0).length;
+            const tabPeWins = activeStraddles.filter((s) => s.pe_leg?.status === 'CLOSED' && Number(s.pe_leg?.pnl || 0) > 0).length;
+
             const fmtINR = (v) => {
                 const n = Number(v || 0);
                 const sign = n > 0 ? '+' : n < 0 ? '-' : '';
@@ -2542,10 +2559,10 @@
             };
             const pnlCls = (v) => Number(v || 0) > 0 ? 'text-emerald-400' : Number(v || 0) < 0 ? 'text-rose-400' : 'text-slate-300';
 
-            const uniqueSyms = Array.from(new Set(straddles.map((s) => s.symbol)));
+            const uniqueSyms = Array.from(new Set(activeStraddles.map((s) => s.symbol)));
             // Flatten legs for clean Kite-style Positions & History table
             const allLegs = [];
-            straddles.forEach((st) => {
+            activeStraddles.forEach((st) => {
                 if (symFilter !== 'ALL' && st.symbol !== symFilter) return;
                 [st.ce_leg, st.pe_leg].forEach((leg) => {
                     if (statusFilter === 'OPEN' && leg.status !== 'OPEN') return;
@@ -2567,7 +2584,7 @@
                                     </span>
                                 </div>
                                 <p className="text-xs text-slate-400 mt-1">
-                                    Selects Yesterday’s Top 5 high-volume F&amp;O movers (≥5%), buys ATM CE &amp; PE at 09:20 AM, and exits winning leg at +{targetPct}%.
+                                    Selects up to 3 of Yesterday’s Top 5 high-volume F&amp;O movers (≥5%), buys ATM CE &amp; PE at 09:20 AM, and exits winning leg at +{targetPct}%.
                                 </p>
                             </div>
                             <div className="flex flex-wrap items-center gap-2">
@@ -2588,7 +2605,7 @@
                                     onClick={onAutoEnter}
                                     disabled={loading}
                                     className="px-3 py-1.5 rounded-md text-xs font-medium bg-blue-600 hover:bg-blue-500 text-white transition disabled:opacity-50">
-                                    {loading ? 'Scanning...' : 'Scan & Buy Top 5'}
+                                    {loading ? 'Scanning...' : 'Scan & Buy Top 3'}
                                 </button>
                                 <button
                                     type="button"
@@ -2610,28 +2627,28 @@
                         {/* Kite-Style Summary Strip */}
                         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-4 mt-4 border-t border-[#262c36]">
                             <div>
-                                <div className="text-[11px] uppercase tracking-wider text-slate-400">Total P&amp;L</div>
-                                <div className={`text-lg sm:text-xl font-semibold tabular-nums mt-0.5 ${pnlCls(summary.total_pnl)}`}>
-                                    {fmtINR(summary.total_pnl)}
-                                    <span className="text-xs ml-1.5 font-normal">({Number(summary.total_pnl_pct || 0) > 0 ? '+' : ''}{Number(summary.total_pnl_pct || 0).toFixed(2)}%)</span>
+                                <div className="text-[11px] uppercase tracking-wider text-slate-400">{dateTab === 'TODAY' ? "Today's P&L" : 'History P&L'}</div>
+                                <div className={`text-lg sm:text-xl font-semibold tabular-nums mt-0.5 ${pnlCls(tabPnl)}`}>
+                                    {fmtINR(tabPnl)}
+                                    <span className="text-xs ml-1.5 font-normal">({tabPnlPct > 0 ? '+' : ''}{tabPnlPct.toFixed(2)}%)</span>
                                 </div>
                             </div>
                             <div>
                                 <div className="text-[11px] uppercase tracking-wider text-slate-400">Invested</div>
                                 <div className="text-lg sm:text-xl font-semibold tabular-nums text-white mt-0.5">
-                                    ₹{Number(summary.total_invested || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+                                    ₹{tabInvested.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
                                 </div>
                             </div>
                             <div>
                                 <div className="text-[11px] uppercase tracking-wider text-slate-400">Straddles</div>
                                 <div className="text-lg sm:text-xl font-semibold tabular-nums text-white mt-0.5">
-                                    {summary.open_count || 0} <span className="text-xs font-normal text-slate-400">Open • {summary.partial_count || 0} Partial • {summary.closed_count || 0} Closed</span>
+                                    {tabOpen} <span className="text-xs font-normal text-slate-400">Open • {tabPartial} Partial • {tabClosed} Closed</span>
                                 </div>
                             </div>
                             <div>
                                 <div className="text-[11px] uppercase tracking-wider text-slate-400">Win Rate (CE / PE)</div>
                                 <div className="text-lg sm:text-xl font-semibold tabular-nums text-white mt-0.5">
-                                    {Number(summary.win_rate || 0).toFixed(1)}% <span className="text-xs font-normal text-slate-400">({summary.ce_wins || 0} CE / {summary.pe_wins || 0} PE)</span>
+                                    {tabWinRate.toFixed(1)}% <span className="text-xs font-normal text-slate-400">({tabCeWins} CE / {tabPeWins} PE)</span>
                                 </div>
                             </div>
                         </div>
@@ -2671,13 +2688,31 @@
                         </div>
                     )}
 
-                    {/* Kite-Style Positions & History Table */}
+                    {/* Kite-Style Today vs History Table */}
                     <div className="bg-[#161a20] border border-[#262c36] rounded-lg overflow-hidden">
                         <div className="px-4 py-2.5 border-b border-[#262c36] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                            <span className="text-xs font-semibold text-white">Positions &amp; History ({allLegs.length} Legs)</span>
+                            <div className="flex items-center gap-3 flex-wrap">
+                                <div className="inline-flex bg-[#111419] border border-[#262c36] rounded-md p-0.5 text-xs">
+                                    <button
+                                        type="button"
+                                        onClick={() => { setDateTab('TODAY'); setSymFilter('ALL'); setStatusFilter('ALL'); }}
+                                        className={`px-3 py-1 rounded font-semibold transition ${dateTab === 'TODAY' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'}`}>
+                                        Today ({todayStraddles.length})
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => { setDateTab('HISTORY'); setSymFilter('ALL'); setStatusFilter('ALL'); }}
+                                        className={`px-3 py-1 rounded font-semibold transition ${dateTab === 'HISTORY' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'}`}>
+                                        History ({historyStraddles.length})
+                                    </button>
+                                </div>
+                                <span className="text-xs font-semibold text-slate-300">
+                                    {dateTab === 'TODAY' ? `Today's Straddles (${todayIso})` : 'Past Straddle History'} • {allLegs.length} Legs
+                                </span>
+                            </div>
                             <div className="flex flex-wrap items-center gap-2 text-xs">
                                 <div className="inline-flex bg-[#111419] border border-[#262c36] rounded p-0.5">
-                                    {[['ALL', 'All'], ['OPEN', 'Open'], ['CLOSED', 'History']].map(([val, lbl]) => (
+                                    {[['ALL', 'All'], ['OPEN', 'Open'], ['CLOSED', 'Closed']].map(([val, lbl]) => (
                                         <button key={val} type="button" onClick={() => setStatusFilter(val)} className={`px-2.5 py-0.5 rounded font-medium ${statusFilter === val ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'}`}>{lbl}</button>
                                     ))}
                                 </div>
@@ -2691,7 +2726,9 @@
                         </div>
                         {allLegs.length === 0 ? (
                             <div className="p-8 text-center text-xs text-slate-400">
-                                No straddle positions yet. Click <strong className="text-white">Scan &amp; Buy Top 5</strong> or wait for 09:20 AM auto-entry.
+                                {dateTab === 'TODAY'
+                                    ? <>No straddle positions for today ({todayIso}) yet. Click <strong className="text-white">Scan &amp; Buy Top 3</strong> or wait for 09:20 AM auto-entry.</>
+                                    : 'No past straddle history found.'}
                             </div>
                         ) : (
                             <>

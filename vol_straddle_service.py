@@ -251,13 +251,14 @@ def _find_atm_ce_pe(symbol: str, spot_price: float) -> Optional[Dict[str, Any]]:
     except Exception:
         pass
 
-    # Search ATM/near-ATM strikes so CE and PE have equal or near-equal premium (balanced risk/reward on both sides)
-    # Scale min_ltp for low-priced F&O stocks (e.g. YESBANK ~₹21, SUZLON ~₹32) so ATM options aren't filtered out
+    # Search 1-OTM balanced strangle first (lower cost, less theta bleed, higher gamma ROI);
+    # only use same-strike ATM when combined straddle cost <= 5.5% of spot.
+    # Reject extreme IV traps where combined cost > 9.5% of spot.
     sorted_strikes = sorted(strikes, key=lambda k: abs(k - live_spot))
     hi_min_ltp = min(15.0, max(1.0, round(live_spot * 0.008, 2)))
     lo_min_ltp = min(5.0, max(0.4, round(live_spot * 0.003, 2)))
     for min_ltp in (hi_min_ltp, lo_min_ltp):
-        # 1. Prefer same-strike ATM where CE & PE premiums are within 15% of each other
+        # 1. Collect same-strike ATM candidates
         same_candidates = []
         for k in sorted_strikes[:4]:
             row = rows_by_strike.get(k) or {}
@@ -269,27 +270,13 @@ def _find_atm_ce_pe(symbol: str, spot_price: float) -> Optional[Dict[str, Any]]:
             pe_ltp = float(pe_leg.get("lastPrice") or 0.0)
             if ce_ltp >= min_ltp and pe_ltp >= min_ltp:
                 diff_ratio = abs(ce_ltp - pe_ltp) / max(ce_ltp, pe_ltp)
-                same_candidates.append((diff_ratio, abs(ce_ltp - pe_ltp), k, ce_ltp, pe_ltp))
-        balanced_same = [c for c in same_candidates if c[0] <= 0.15]
-        if balanced_same:
-            balanced_same.sort(key=lambda x: (x[0], x[1]))
-            _, _, k, ce_ltp, pe_ltp = balanced_same[0]
-            sk = int(k) if float(k).is_integer() else k
-            return {
-                "strike": sk,
-                "ce_strike": sk,
-                "pe_strike": sk,
-                "expiry": oc.get("expiry") or "",
-                "spot": round(live_spot, 2),
-                "ce_ltp": round(ce_ltp, 2),
-                "pe_ltp": round(pe_ltp, 2),
-                "rows_by_strike": rows_by_strike,
-            }
+                cost_pct = ((ce_ltp + pe_ltp) / live_spot) * 100.0
+                same_candidates.append((diff_ratio, abs(ce_ltp - pe_ltp), k, ce_ltp, pe_ltp, cost_pct))
 
-        # 2. Otherwise pair closest ATM/near-ATM CE and PE strikes (within 3% of spot) with balanced premium
-        best_pair = None
-        for k_ce in sorted_strikes[:6]:
-            if k_ce < live_spot * 0.995 or k_ce > live_spot * 1.03:
+        # 2. Pro-Trader Priority: 1-OTM / near-OTM balanced strangle (CE >= spot*1.003, PE <= spot*0.997, within 3.5% of spot)
+        best_otm_pair = None
+        for k_ce in sorted_strikes[:8]:
+            if k_ce < live_spot * 1.003 or k_ce > live_spot * 1.035:
                 continue
             ce_leg = (rows_by_strike.get(k_ce) or {}).get("CE") or {}
             if not _leg_is_liquid(ce_leg):
@@ -297,8 +284,8 @@ def _find_atm_ce_pe(symbol: str, spot_price: float) -> Optional[Dict[str, Any]]:
             ce_ltp = float(ce_leg.get("lastPrice") or 0.0)
             if ce_ltp < min_ltp:
                 continue
-            for k_pe in sorted_strikes[:6]:
-                if k_pe > live_spot * 1.005 or k_pe < live_spot * 0.97:
+            for k_pe in sorted_strikes[:8]:
+                if k_pe > live_spot * 0.997 or k_pe < live_spot * 0.965:
                     continue
                 pe_leg = (rows_by_strike.get(k_pe) or {}).get("PE") or {}
                 if not _leg_is_liquid(pe_leg):
@@ -306,15 +293,18 @@ def _find_atm_ce_pe(symbol: str, spot_price: float) -> Optional[Dict[str, Any]]:
                 pe_ltp = float(pe_leg.get("lastPrice") or 0.0)
                 if pe_ltp < min_ltp:
                     continue
+                cost_pct = ((ce_ltp + pe_ltp) / live_spot) * 100.0
+                if cost_pct > 9.5:
+                    continue
                 diff_ratio = abs(ce_ltp - pe_ltp) / max(ce_ltp, pe_ltp)
                 if diff_ratio > 0.20:
                     continue
                 dist_sum = abs(k_ce - live_spot) + abs(k_pe - live_spot)
-                score = (dist_sum / max(live_spot, 1.0) > 0.025, diff_ratio > 0.15, dist_sum, diff_ratio, abs(ce_ltp - pe_ltp))
-                if best_pair is None or score < best_pair[0]:
-                    best_pair = (score, k_ce, k_pe, ce_ltp, pe_ltp)
-        if best_pair is not None:
-            _, k_ce, k_pe, ce_ltp, pe_ltp = best_pair
+                score = (diff_ratio > 0.15, cost_pct, dist_sum, diff_ratio)
+                if best_otm_pair is None or score < best_otm_pair[0]:
+                    best_otm_pair = (score, k_ce, k_pe, ce_ltp, pe_ltp)
+        if best_otm_pair is not None:
+            _, k_ce, k_pe, ce_ltp, pe_ltp = best_otm_pair
             sk_ce = int(k_ce) if float(k_ce).is_integer() else k_ce
             sk_pe = int(k_pe) if float(k_pe).is_integer() else k_pe
             return {
@@ -328,11 +318,11 @@ def _find_atm_ce_pe(symbol: str, spot_price: float) -> Optional[Dict[str, Any]]:
                 "rows_by_strike": rows_by_strike,
             }
 
-        # 3. Fallback to closest same-strike only if CE & PE capital is still balanced (<= 20% diff)
-        balanced_fallback = [c for c in same_candidates if c[0] <= 0.20]
-        if balanced_fallback:
-            balanced_fallback.sort(key=lambda x: (x[0], x[1]))
-            _, _, k, ce_ltp, pe_ltp = balanced_fallback[0]
+        # 3. Same-strike ATM only when combined straddle cost is reasonable (<= 6.5% of spot) and balanced
+        balanced_same = [c for c in same_candidates if c[0] <= 0.20 and c[5] <= 6.5]
+        if balanced_same:
+            balanced_same.sort(key=lambda x: (x[0], x[5], x[1]))
+            _, _, k, ce_ltp, pe_ltp, _ = balanced_same[0]
             sk = int(k) if float(k).is_integer() else k
             return {
                 "strike": sk,
@@ -417,6 +407,13 @@ def auto_enter_vol_straddles(
         open_slots = sum(1 for s in store["straddles"] if s.get("status") in ("OPEN", "PARTIAL"))
         if open_slots >= 3:
             break
+        # Skip completely flat/dead Day-2 movers after 10:15 AM IST
+        yest_c = float(m.get("yest_close") or 0.0)
+        curr_p = float(m.get("current_price") or 0.0)
+        if yest_c > 0 and curr_p > 0 and (now_ist.hour > 10 or (now_ist.hour == 10 and now_ist.minute >= 15)):
+            day2_mv = abs((curr_p - yest_c) / yest_c) * 100.0
+            if day2_mv < 0.35:
+                continue
         atm = _find_atm_ce_pe(sym, m["current_price"])
         if not atm:
             continue
@@ -522,13 +519,19 @@ def refresh_and_monitor_vol_straddles() -> None:
             changed = True
 
         _compute_straddle_totals(st)
+        st["peak_net_pnl_pct"] = round(max(float(st.get("peak_net_pnl_pct") or 0.0), float(st.get("net_pnl_pct") or 0.0)), 2)
         tgt = float(st.get("target_pct") or store.get("target_pct", 28.0))
         tgt_tag = f"AUTO_TARGET_{int(round(tgt))}PCT"
 
-        # 1. Combined straddle hits +25–30% net profit -> lock both legs
-        if ce["status"] == "OPEN" and pe["status"] == "OPEN" and st["net_pnl_pct"] >= tgt:
-            _close_leg(ce, "AUTO_COMBINED_TARGET")
-            _close_leg(pe, "AUTO_COMBINED_TARGET")
+        # 1. Combined straddle hits +25–30% net profit, OR trails back 8% from >= +18% peak -> lock both legs
+        if ce["status"] == "OPEN" and pe["status"] == "OPEN" and (
+            st["net_pnl_pct"] >= tgt
+            or (st["peak_net_pnl_pct"] >= 18.0 and st["net_pnl_pct"] <= st["peak_net_pnl_pct"] - 8.0)
+        ):
+            reason = "AUTO_COMBINED_TARGET" if st["net_pnl_pct"] >= tgt else "AUTO_COMBINED_TRAIL"
+            _close_leg(ce, reason)
+            _close_leg(pe, reason)
+            changed = True
             _compute_straddle_totals(st)
             changed = True
             continue
@@ -573,8 +576,8 @@ def refresh_and_monitor_vol_straddles() -> None:
                     _close_leg(leg, "AUTO_EOD_SQUAREOFF")
                     changed = True
             else:
-                # Neither leg hit target yet: hard SL -45%, stale prior-day cleanup, or EOD square-off
-                if leg["pnl_pct"] <= -45.0:
+                # Neither leg hit target yet: hard SL -35%, stale prior-day cleanup, or EOD square-off
+                if leg["pnl_pct"] <= -35.0:
                     _close_leg(leg, "AUTO_LEG_SL")
                     changed = True
                 elif st.get("trade_date") and st.get("trade_date") != today_iso:
