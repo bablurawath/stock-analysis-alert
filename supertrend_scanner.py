@@ -404,7 +404,7 @@ def broadcast_index_5m_supertrend_alerts(force: bool = False) -> Dict[str, Any]:
             f"📊 *RSI (5m)*: {b['rsi']}",
             f"🕒 _{scan['checked_at']}_",
         ]
-        if send_telegram_alert("\n".join(lines)):
+        if send_telegram_alert("\n".join(lines), chat_id=TELEGRAM_SUPERTREND_CHAT_ID):
             _INDEX_5M_LAST_ALERT[sym] = {"date": today_iso, "signal": b["signal"], "ts": now_ts}
             sent_count += 1
             sent_items.append(b)
