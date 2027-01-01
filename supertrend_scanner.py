@@ -15,6 +15,7 @@ import requests
 from backtester import _adx_series, _ema_series
 from fno_service import NSE_FNO_SYMBOLS, refresh_live_nse_fno_symbols
 from technicals import calculate_rsi, calculate_supertrend
+from config import TELEGRAM_SUPERTREND_CHAT_ID
 from telegram_client import send_telegram_alert
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -324,7 +325,7 @@ def broadcast_nifty50_supertrend_alerts(force: bool = False, interval: str = "15
             metrics_line,
             f"🕒 _{scan['checked_at']}_",
         ]
-        if send_telegram_alert("\n".join(lines)):
+        if send_telegram_alert("\n".join(lines), chat_id=TELEGRAM_SUPERTREND_CHAT_ID):
             newly_sent.append(dkey)
             sent_count += 1
 
@@ -480,7 +481,7 @@ def broadcast_index_1m_supertrend_alerts(force: bool = False) -> Dict[str, Any]:
             f"📊 *RSI (1m)*: {b['rsi']}",
             f"🕒 _{scan['checked_at']}_",
         ]
-        if send_telegram_alert("\n".join(lines)):
+        if send_telegram_alert("\n".join(lines), chat_id=TELEGRAM_SUPERTREND_CHAT_ID):
             _INDEX_1M_LAST_ALERT[sym] = {"date": today_iso, "signal": b["signal"], "ts": now_ts}
             sent_count += 1
             notified.append(b)
@@ -1006,7 +1007,7 @@ def broadcast_swing_supertrend_alerts(force: bool = False, interval: str = "1h",
             f"📈 *Confluence*: ADX *{b['adx']}* (>25) | 200 EMA ₹{b['ema200']:,.2f} | Vol *{b['vol_ratio']}x* | RSI {b['rsi']}",
             f"🕒 _{scan['checked_at']}_",
         ]
-        if send_telegram_alert("\n".join(lines)):
+        if send_telegram_alert("\n".join(lines), chat_id=TELEGRAM_SUPERTREND_CHAT_ID):
             newly_sent.append(dkey)
             sent_count += 1
 
@@ -1080,7 +1081,7 @@ def broadcast_cash_supertrend_alerts(force: bool = False, interval: str = "15m")
             f"📊 *RSI*: {b['rsi']} | *Volume*: *{b['vol_ratio']}x Avg*",
             f"🕒 _{now_ist.strftime('%d-%m-%Y %I:%M %p IST')}_",
         ]
-        if send_telegram_alert("\n".join(lines)):
+        if send_telegram_alert("\n".join(lines), chat_id=TELEGRAM_SUPERTREND_CHAT_ID):
             newly_sent.append(dkey)
             sent_count += 1
 

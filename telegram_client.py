@@ -1,3 +1,4 @@
+from typing import Optional
 import requests
 import urllib3
 from config import TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID
@@ -6,12 +7,13 @@ urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 TELEGRAM_API_URL = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
 
-def send_telegram_alert(message: str) -> bool:
+def send_telegram_alert(message: str, chat_id: Optional[str] = None) -> bool:
     """
     Sends a formatted alert to your personal Telegram chat or channel.
     Handles long messages and Markdown fallbacks.
     """
-    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
+    target_chat_id = (chat_id or TELEGRAM_CHAT_ID or "").strip()
+    if not TELEGRAM_BOT_TOKEN or not target_chat_id:
         print("[Telegram] Bot Token or Chat ID is missing in .env.")
         return False
 
@@ -21,7 +23,7 @@ def send_telegram_alert(message: str) -> bool:
     success = True
     for chunk in chunks:
         payload = {
-            "chat_id": TELEGRAM_CHAT_ID,
+            "chat_id": target_chat_id,
             "text": chunk,
             "parse_mode": "Markdown",
             "disable_web_page_preview": False
