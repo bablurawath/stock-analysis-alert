@@ -361,6 +361,80 @@ def scan_index_5m_supertrend_breakouts() -> Dict[str, Any]:
     }
 
 
+_INDEX_TF_STATE: Dict[str, Dict[str, Any]] = {}
+
+
+def _broadcast_index_tf_supertrend_alerts(
+    interval: str,
+    range_str: str,
+    cooldown_sec: int,
+    dedup_sec: int,
+    force: bool = False,
+) -> Dict[str, Any]:
+    """Shared poller/broadcaster for NIFTY 50 & BANKNIFTY Supertrend flips on a given timeframe."""
+    state = _INDEX_TF_STATE.setdefault(interval, {"last_ts": 0.0, "alerts": {}})
+    now_ts = time.time()
+    if not force and (now_ts - float(state["last_ts"])) < cooldown_sec:
+        return {"status": "COOLDOWN", "message": f"{interval} index scan cooldown active."}
+
+    now_ist = _get_ist_now()
+    if not force:
+        if now_ist.weekday() >= 5:
+            return {"status": "SKIPPED", "message": "Weekend — market closed."}
+        mins = now_ist.hour * 60 + now_ist.minute
+        if mins < (9 * 60 + 20) or mins > (15 * 60 + 28):
+            return {"status": "SKIPPED", "message": "Outside live market hours (09:20–15:28 IST)."}
+
+    state["last_ts"] = now_ts
+    with ThreadPoolExecutor(max_workers=2) as ex:
+        results = list(ex.map(
+            lambda s: check_symbol_supertrend_flip(s, interval=interval, range_str=range_str),
+            list(INDEX_TICKERS.keys()),
+        ))
+    breakouts = [r for r in results if r is not None and r.get("flipped")]
+    if not breakouts:
+        return {"status": "NO_BREAKOUTS", "message": f"No {interval} index Supertrend flips right now."}
+
+    today_iso = now_ist.strftime("%Y-%m-%d")
+    checked_at = now_ist.strftime("%d-%m-%Y %I:%M:%S %p IST")
+    sent_count = 0
+    sent_items = []
+    for b in breakouts:
+        sym = b["symbol"]
+        prev_rec = state["alerts"].get(sym) or {}
+        if not force and prev_rec.get("date") == today_iso and prev_rec.get("signal") == b["signal"]:
+            if (now_ts - float(prev_rec.get("ts") or 0.0)) < dedup_sec:
+                continue
+        is_bull = b["signal"] == "BUY"
+        icon = "🚀" if is_bull else "💥"
+        tf_lbl = interval.upper()
+        title = f"INDEX {tf_lbl} BULLISH SUPERTREND BREAKOUT" if is_bull else f"INDEX {tf_lbl} BEARISH SUPERTREND BREAKDOWN"
+        lines = [
+            f"{icon} *{title}: {sym}* ({interval} Supertrend 10,3)",
+            f"🔄 *Flip*: {b['prev_signal']} ➔ *{b['signal']}*",
+            f"💰 *CMP*: *₹{b['cmp']:,.2f}* | *Supertrend Level*: ₹{b['supertrend_level']:,.2f}",
+            f"📊 *RSI ({interval})*: {b['rsi']}",
+            f"🕒 _{checked_at}_",
+        ]
+        if send_telegram_alert("\n".join(lines), chat_id=TELEGRAM_SUPERTREND_CHAT_ID):
+            state["alerts"][sym] = {"date": today_iso, "signal": b["signal"], "ts": now_ts}
+            sent_count += 1
+            sent_items.append(b)
+    if sent_count > 0:
+        return {"status": "SUCCESS", "sent_count": sent_count, "breakouts": sent_items}
+    return {"status": "COOLDOWN_OR_ALREADY_SENT", "message": f"{interval} index flip skipped due to cooldown."}
+
+
+def broadcast_index_15m_supertrend_alerts(force: bool = False) -> Dict[str, Any]:
+    """Broadcasts NIFTY 50 & BANKNIFTY 15m Supertrend(10,3) flips to TELEGRAM_SUPERTREND_CHAT_ID."""
+    return _broadcast_index_tf_supertrend_alerts("15m", "5d", cooldown_sec=120, dedup_sec=1800, force=force)
+
+
+def broadcast_index_1h_supertrend_alerts(force: bool = False) -> Dict[str, Any]:
+    """Broadcasts NIFTY 50 & BANKNIFTY 1h Supertrend(10,3) flips to TELEGRAM_SUPERTREND_CHAT_ID."""
+    return _broadcast_index_tf_supertrend_alerts("1h", "1mo", cooldown_sec=180, dedup_sec=3600, force=force)
+
+
 def broadcast_index_5m_supertrend_alerts(force: bool = False) -> Dict[str, Any]:
     """
     Runs every 60 seconds during live market hours (09:20-15:28 IST Mon-Fri) for

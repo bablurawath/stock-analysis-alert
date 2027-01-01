@@ -74,6 +74,8 @@ from supertrend_scanner import (
     scan_index_1m_supertrend_breakouts,
     broadcast_index_1m_supertrend_alerts,
     broadcast_index_5m_supertrend_alerts,
+    broadcast_index_15m_supertrend_alerts,
+    broadcast_index_1h_supertrend_alerts,
     broadcast_cash_supertrend_alerts,
     scan_swing_supertrend_218,
     broadcast_swing_supertrend_alerts,
@@ -273,13 +275,15 @@ def keepalive_worker():
 
 
 def index_supertrend_1m_worker():
-    """Lightweight 30-second poller for NIFTY 50 & BANKNIFTY 1m & 5m Supertrend breakouts."""
+    """Lightweight 30-second poller for NIFTY 50 & BANKNIFTY 1m, 5m, 15m & 1h Supertrend breakouts."""
     while True:
         try:
             broadcast_index_1m_supertrend_alerts(force=False)
             broadcast_index_5m_supertrend_alerts(force=False)
+            broadcast_index_15m_supertrend_alerts(force=False)
+            broadcast_index_1h_supertrend_alerts(force=False)
         except Exception as e:
-            print(f"[Index 1m/5m Supertrend Error] {e}")
+            print(f"[Index 1m/5m/15m/1h Supertrend Error] {e}")
         time.sleep(30)
 
 
