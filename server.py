@@ -243,7 +243,6 @@ def paper_monitor_worker():
                     tasks.extend([
                         ("intraday_paper_scan", lambda: scan_intraday_breaking_paper_trades(max_extra_per_day=3)),
                         ("monitor_paper", monitor_active_paper_trades),
-                        ("st_flip_20", scan_and_process_st_flip_20),
                         ("rvnl_watch", broadcast_rvnl_watch_alerts),
                     ])
                 for name, fn in tasks:
@@ -303,6 +302,18 @@ def vol_straddle_worker():
         time.sleep(45)
 
 
+def st_flip_20_worker():
+    """Dedicated 30s worker for ST Flip so paper/news scans never starve intraday Supertrend flip entries."""
+    while True:
+        try:
+            now_ist = get_ist_now()
+            if now_ist.weekday() < 5 and 9 <= now_ist.hour <= 15:
+                scan_and_process_st_flip_20()
+        except Exception as e:
+            print(f"[StFlip20 Worker Error] {e}")
+        time.sleep(30)
+
+
 @app.on_event("startup")
 def on_startup():
     worker_thread = threading.Thread(target=background_worker, daemon=True)
@@ -311,6 +322,8 @@ def on_startup():
     paper_thread.start()
     vol_straddle_thread = threading.Thread(target=vol_straddle_worker, daemon=True)
     vol_straddle_thread.start()
+    st_flip_thread = threading.Thread(target=st_flip_20_worker, daemon=True)
+    st_flip_thread.start()
     index_1m_thread = threading.Thread(target=index_supertrend_1m_worker, daemon=True)
     index_1m_thread.start()
     keepalive_thread = threading.Thread(target=keepalive_worker, daemon=True)

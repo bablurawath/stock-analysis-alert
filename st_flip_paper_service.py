@@ -15,7 +15,7 @@ from supertrend_scanner import YAHOO_HEADERS, calculate_rsi, calculate_supertren
 BASE_DIR = Path(__file__).resolve().parent
 ST_FLIP_FILE = BASE_DIR / "st_flip_20_paper.json"
 _LOCK = threading.RLock()
-MAX_TRADES = 20
+MAX_TRADES = 10
 LIQUID_FNO_FALLBACK = ["RELIANCE", "SBIN", "ICICIBANK", "AXISBANK", "INFY"]
 
 
@@ -95,8 +95,10 @@ def _load_store() -> Dict[str, Any]:
             except Exception:
                 pass
         syms, meta = _pick_best_5_trending_fno()
+        today_iso = get_ist_now().strftime("%Y-%m-%d")
         fresh = {
             "symbols": syms,
+            "symbols_date": today_iso,
             "selection_meta": meta,
             "interval": "5m",
             "max_trades": MAX_TRADES,
@@ -344,16 +346,27 @@ def scan_and_process_st_flip_20() -> Dict[str, Any]:
     after 09:30 AM IST, exiting on ST(7,2) reversal or +2.25%/-0.75% spot (1:3 R:R) or 15:20 EOD.
     """
     store = _load_store()
+    now_ist = get_ist_now()
+    today_iso = now_ist.strftime("%Y-%m-%d")
+    changed = False
+    # Auto-refresh Top 5 trending F&O symbols once per new trading day
+    if store.get("symbols_date") != today_iso:
+        new_syms, new_meta = _pick_best_5_trending_fno()
+        if new_syms:
+            store["symbols"] = new_syms
+            store["selection_meta"] = new_meta
+        store["symbols_date"] = today_iso
+        store["last_states"] = {}
+        store["max_trades"] = MAX_TRADES
+        changed = True
     symbols = store["symbols"]
     iv = store.get("interval", "5m")
     rng = "1d" if iv == "1m" else ("5d" if iv in ("5m", "15m") else "1mo")
-    max_trades = int(store.get("max_trades", MAX_TRADES))
+    max_trades = MAX_TRADES
 
     with ThreadPoolExecutor(max_workers=5) as ex:
         st_results = list(ex.map(lambda s: _analyze_st_fractal3_macd(s, interval=iv, range_str=rng), symbols))
 
-    changed = False
-    now_ist = get_ist_now()
     mins = now_ist.hour * 60 + now_ist.minute
     in_entry_window = (now_ist.weekday() < 5) and (9 * 60 + 30 <= mins <= 14 * 60 + 45)
     is_eod = (now_ist.weekday() < 5) and (mins >= 15 * 60 + 20)
@@ -437,7 +450,12 @@ def scan_and_process_st_flip_20() -> Dict[str, Any]:
         bear_entry = bool(res.get("bear_entry"))
         still_open = any(t.get("symbol") == sym and t.get("status") == "OPEN" for t in trades)
 
-        if in_entry_window and (bull_entry or bear_entry) and not still_open and len(trades) < max_trades:
+        today_ddmmyyyy = now_ist.strftime("%d-%m-%Y")
+        today_trades_count = sum(
+            1 for t in trades
+            if str(t.get("entered_at") or "").startswith(today_ddmmyyyy)
+        )
+        if in_entry_window and (bull_entry or bear_entry) and not still_open and today_trades_count < max_trades:
             opt_type = "CE" if bull_entry else "PE"
             atm = _get_atm_option_ltp(sym, opt_type, float(res.get("cmp") or 0.0))
             if atm:
