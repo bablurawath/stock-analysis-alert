@@ -752,8 +752,19 @@ def select_top5_news_stocks(mode: str = "fno", force_refresh: bool = True) -> Li
     # alongside News+Trend picks up to 5 total; fall back to 1H only if total < 3.
     # For 'stock' mode: LONG-only and prefer Midcap 100 + Smallcap 100 ('cash') before 'all' so it doesn't clone F&O.
     try:
-        from supertrend_scanner import scan_swing_supertrend_218
+        from supertrend_scanner import scan_swing_supertrend_218, check_symbol_supertrend_flip
         uni = "fno" if mode in ("fno", "options") else "cash"
+
+        # Fetch NIFTY live % change once for Relative Strength check (borrowed from Daily Top-1)
+        n_chg_live = 0.0
+        try:
+            nq = get_open_and_live_price("^NSEI")
+            n_pc = float(nq.get("prev_close") or 0.0)
+            n_cp = float(nq.get("current_price") or 0.0)
+            if n_pc > 0 and n_cp > 0:
+                n_chg_live = ((n_cp - n_pc) / n_pc) * 100.0
+        except Exception:
+            pass
 
         def _append_swing_picks(
             interval_str: str,
@@ -763,8 +774,18 @@ def select_top5_news_stocks(mode: str = "fno", force_refresh: bool = True) -> Li
             relaxed_fallback: bool = False,
         ) -> None:
             swing_res = scan_swing_supertrend_218(interval=interval_str, force_refresh=False, universe=target_uni)
+            raw_items = swing_res.get("items", [])
+            cand_syms = [(it.get("symbol") or "").strip().upper() for it in raw_items[:25] if it.get("symbol")]
+            batch_q_map: Dict[str, Dict[str, Any]] = {}
+            if cand_syms:
+                try:
+                    from upstox_client import get_access_token, get_batch_quotes
+                    if get_access_token():
+                        batch_q_map = get_batch_quotes(cand_syms) or {}
+                except Exception:
+                    pass
             added_swing = 0
-            for sw in swing_res.get("items", []):
+            for sw in raw_items:
                 if added_swing >= max_swing_slots or len(selected) >= 3:
                     break
                 sym = (sw.get("symbol") or "").strip().upper()
@@ -793,28 +814,67 @@ def select_top5_news_stocks(mode: str = "fno", force_refresh: bool = True) -> Li
                         continue
                     if nifty_regime == "BEARISH" and sig == "BUY":
                         continue
-                # Live candle alignment & chasing guard:
-                # 1. Non-flipped trend picks must be green/red on today's live candle vs open & prev_close
-                # 2. Skip if already stretched > 3.5% from prev_close or > 2.0% from today's open
-                pinfo = get_open_and_live_price(sym)
+                # Top-1 Style Intraday Confirmation Gates:
+                # 1. Always confirm live candle direction vs today's open & prev_close (never buy a red dip)
+                # 2. Circuit & orderbook lock guard
+                # 3. Hold in Top 35% of day's range (BUY) or Bottom 35% (SELL)
+                # 4. Relative Strength vs NIFTY (>= 0.5% in normal/continuation)
+                # 5. Anti-chasing cap + 5m/15m intraday Supertrend alignment
+                bq = batch_q_map.get(sym) or {}
+                pinfo = get_open_and_live_price(sym) if not bq else {
+                    "prev_close": bq.get("prev_close") or 0.0,
+                    "open_price": bq.get("open_price") or 0.0,
+                    "current_price": bq.get("current_price") or 0.0,
+                }
                 prev_c = float(pinfo.get("prev_close") or 0.0)
                 open_p = float(pinfo.get("open_price") or 0.0)
                 curr_p = float(pinfo.get("current_price") or sw.get("current_price") or 0.0)
-                if not is_fresh_flip and not relaxed_fallback and open_p > 0 and curr_p > 0:
-                    if sig == "BUY" and not (curr_p >= open_p and (prev_c <= 0 or curr_p >= prev_c)):
+                hi = float(bq.get("high") or 0.0)
+                lo = float(bq.get("low") or 0.0)
+                if hi > 0 and lo > 0 and hi == lo and curr_p == hi:
+                    continue
+                uc_lim = float(bq.get("upper_circuit") or 0.0)
+                lc_lim = float(bq.get("lower_circuit") or 0.0)
+                tbq = int(bq.get("total_buy_qty") or 0)
+                tsq = int(bq.get("total_sell_qty") or 0)
+                if sig == "BUY" and ((uc_lim > 0 and curr_p >= uc_lim * 0.99) or (tbq > 0 and tsq <= 0)):
+                    continue
+                if sig == "SELL" and ((lc_lim > 0 and curr_p <= lc_lim * 1.01) or (tsq > 0 and tbq <= 0)):
+                    continue
+                if open_p > 0 and curr_p > 0:
+                    if sig == "BUY" and curr_p < open_p:
                         continue
-                    if sig == "SELL" and not (curr_p <= open_p and (prev_c <= 0 or curr_p <= prev_c)):
+                    if sig == "SELL" and curr_p > open_p:
                         continue
-                max_day_mv = 4.5 if relaxed_fallback else 3.5
-                max_open_mv = 3.0 if relaxed_fallback else 2.0
                 if prev_c > 0 and curr_p > 0:
                     day_move = ((curr_p - prev_c) / prev_c) * 100.0
-                    if (sig == "BUY" and day_move > max_day_mv) or (sig == "SELL" and day_move < -max_day_mv):
+                    max_day_mv = 4.5 if relaxed_fallback else 3.5
+                    if (sig == "BUY" and (day_move < 0 or day_move > max_day_mv)) or (sig == "SELL" and (day_move > 0 or day_move < -max_day_mv)):
                         continue
+                    if not relaxed_fallback:
+                        rel_s = (day_move - n_chg_live) if sig == "BUY" else (n_chg_live - day_move)
+                        if rel_s < 0.5:
+                            continue
                 if open_p > 0 and curr_p > 0:
                     open_move = ((curr_p - open_p) / open_p) * 100.0
-                    if (sig == "BUY" and open_move > max_open_mv) or (sig == "SELL" and open_move < -max_open_mv):
+                    min_open_mv = 0.0 if relaxed_fallback else 0.3
+                    max_open_mv = 3.0 if relaxed_fallback else 2.0
+                    if (sig == "BUY" and (open_move < min_open_mv or open_move > max_open_mv)) or (sig == "SELL" and (open_move > -min_open_mv or open_move < -max_open_mv)):
                         continue
+                if hi > lo and curr_p > 0:
+                    dr = hi - lo
+                    if (sig == "BUY" and (hi - curr_p) > 0.35 * dr) or (sig == "SELL" and (curr_p - lo) > 0.35 * dr):
+                        continue
+                try:
+                    st15 = check_symbol_supertrend_flip(sym, interval="15m", range_str="5d")
+                    if st15 and st15.get("signal") != sig:
+                        continue
+                    if not relaxed_fallback:
+                        st5 = check_symbol_supertrend_flip(sym, interval="5m", range_str="1d")
+                        if st5 and st5.get("signal") != sig:
+                            continue
+                except Exception:
+                    pass
                 is_buy = (sig == "BUY")
                 seen.add(sym)
                 added_swing += 1
