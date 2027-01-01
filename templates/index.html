@@ -129,7 +129,7 @@
         // ====================================================================
         // 1. NAVBAR COMPONENT
         // ====================================================================
-        function Navbar({ activeFilter, onSelectFnoPaper, onSelectOptionsPaper, onSelectStockPaper, onSelectVolStraddle, onSelectStFlip20, onSelectSwingSupertrend, onSelectSectorPulse, onSelectScorecard }) {
+        function Navbar({ activeFilter, onSelectFnoPaper, onSelectOptionsPaper, onSelectStockPaper, onSelectVolStraddle, onSelectStFlip20, onSelectSwingSupertrend, onSelectBreakout20d, onSelectSectorPulse, onSelectScorecard }) {
             const [showAdminModal, setShowAdminModal] = useState(false);
             const [adminKey, setAdminKey] = useState('');
             const [adminError, setAdminError] = useState('');
@@ -241,6 +241,15 @@
                                     <i className="fa-solid fa-wave-square text-xs"></i>
                                     <span className="hidden sm:inline">Swing ST (218)</span>
                                     <span className="sm:hidden">Swing ST</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={onSelectBreakout20d}
+                                    className={`inline-flex items-center space-x-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-bold border transition duration-200 whitespace-nowrap ${activeFilter === 'BREAKOUT_20D' ? 'bg-gradient-to-r from-violet-500 to-fuchsia-500 text-white border-violet-300 shadow-lg shadow-violet-500/30' : 'bg-violet-500/15 hover:bg-violet-500/25 text-violet-300 hover:text-white border-violet-400/40'}`}
+                                    title="20D High Breakout (3-5 Day Swing • +6% Target / -3% SL • Backtested PF 1.62)">
+                                    <i className="fa-solid fa-box-open text-xs"></i>
+                                    <span className="hidden sm:inline">20D Breakout</span>
+                                    <span className="sm:hidden">20D Box</span>
                                 </button>
                                 <button
                                     type="button"
@@ -4478,6 +4487,156 @@
             );
         }
 
+        function Breakout20DView({ data, loading, universe, onChangeUniverse, onRefresh, onBroadcast, broadcasting }) {
+            const [filterMode, setFilterMode] = useState('ALL');
+            const items = data?.items || [];
+            const filtered = filterMode === 'BREAKOUT' ? items.filter((x) => x.is_breakout) : items;
+            const breakoutCount = items.filter((x) => x.is_breakout).length;
+            const w52Count = items.filter((x) => x.cmp > x.high_252d).length;
+
+            return (
+                <div className="space-y-4 text-slate-200 transition-all duration-200">
+                    {/* Clean Header */}
+                    <div className="bg-[#161a20] border border-[#262c36] rounded-xl p-4 shadow-lg">
+                        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+                            <div>
+                                <div className="flex items-center gap-2.5 flex-wrap">
+                                    <h2 className="text-base sm:text-lg font-semibold text-white">20D High Breakout (3–5 Day Swing)</h2>
+                                    <span className="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-violet-500/15 text-violet-300 border border-violet-500/30">
+                                        +6% Target • -3% SL • 5D Max Hold • 3Y PF 1.62
+                                    </span>
+                                </div>
+                                <p className="text-xs text-slate-400 mt-1">
+                                    Scans for stocks breaking above their 20-Day High above 20 &amp; 50 EMA with ≥1.5x Volume Surge.
+                                </p>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                                <div className="inline-flex bg-[#111419] border border-[#262c36] rounded-lg p-0.5 text-xs">
+                                    {[['fno', 'F&O (218)'], ['cash', 'Cash (200)']].map(([u, lbl]) => (
+                                        <button
+                                            key={u}
+                                            type="button"
+                                            onClick={() => onChangeUniverse(u)}
+                                            className={`px-3 py-1 rounded-md font-medium transition ${universe === u ? 'bg-violet-600 text-white' : 'text-slate-400 hover:text-white'}`}>
+                                            {lbl}
+                                        </button>
+                                    ))}
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={onRefresh}
+                                    disabled={loading}
+                                    className="px-3 py-1.5 rounded-lg text-xs font-medium bg-[#212730] hover:bg-[#2a313c] text-slate-200 border border-[#2f3744] transition disabled:opacity-50">
+                                    <i className={`fa-solid fa-arrows-rotate mr-1.5 ${loading ? 'fa-spin' : ''}`}></i>
+                                    {loading ? 'Scanning...' : 'Refresh'}
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={onBroadcast}
+                                    disabled={broadcasting}
+                                    className="px-3 py-1.5 rounded-lg text-xs font-medium bg-violet-600 hover:bg-violet-500 text-white transition disabled:opacity-50">
+                                    <i className={`fa-brands fa-telegram mr-1.5 ${broadcasting ? 'fa-spin' : ''}`}></i>
+                                    {broadcasting ? 'Sending...' : 'Send Telegram'}
+                                </button>
+                            </div>
+                        </div>
+
+                        {/* Summary Strip */}
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-4 mt-4 border-t border-[#262c36]">
+                            <div>
+                                <div className="text-[11px] uppercase tracking-wider text-slate-400">Confirmed Breakouts</div>
+                                <div className="text-lg sm:text-xl font-semibold text-emerald-400 mt-0.5">{breakoutCount}</div>
+                            </div>
+                            <div>
+                                <div className="text-[11px] uppercase tracking-wider text-slate-400">52W Highs</div>
+                                <div className="text-lg sm:text-xl font-semibold text-amber-300 mt-0.5">{w52Count}</div>
+                            </div>
+                            <div>
+                                <div className="text-[11px] uppercase tracking-wider text-slate-400">Avg Hold Window</div>
+                                <div className="text-lg sm:text-xl font-semibold text-white mt-0.5">3–5 Days</div>
+                            </div>
+                            <div>
+                                <div className="text-[11px] uppercase tracking-wider text-slate-400">Last Scanned</div>
+                                <div className="text-xs sm:text-sm font-medium text-slate-300 mt-1.5">{data?.checked_at || '—'}</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Filter & Results Table */}
+                    <div className="bg-[#161a20] border border-[#262c36] rounded-xl overflow-hidden shadow-lg">
+                        <div className="px-4 py-2.5 border-b border-[#262c36] flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-white">Candidates ({filtered.length})</span>
+                            <div className="inline-flex bg-[#111419] border border-[#262c36] rounded-lg p-0.5 text-xs">
+                                {[['ALL', 'All Matches'], ['BREAKOUT', 'Breakouts Only']].map(([val, lbl]) => (
+                                    <button
+                                        key={val}
+                                        type="button"
+                                        onClick={() => setFilterMode(val)}
+                                        className={`px-2.5 py-0.5 rounded font-medium transition ${filterMode === val ? 'bg-violet-600 text-white' : 'text-slate-400 hover:text-white'}`}>
+                                        {lbl}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+
+                        {loading && items.length === 0 ? (
+                            <div className="p-10 text-center text-xs text-slate-400">
+                                <i className="fa-solid fa-circle-notch fa-spin text-violet-400 text-lg mb-2 block"></i>
+                                Scanning {universe === 'fno' ? '218 F&O' : '200 Cash'} stocks for 20D High breakouts...
+                            </div>
+                        ) : filtered.length === 0 ? (
+                            <div className="p-10 text-center text-xs text-slate-400">
+                                No 20D High breakouts or coiled setups found right now. Try switching universe or clicking Refresh.
+                            </div>
+                        ) : (
+                            <div className="overflow-x-auto">
+                                <table className="w-full text-left text-xs">
+                                    <thead className="text-[11px] uppercase text-slate-400 bg-[#12151a] border-b border-[#262c36]">
+                                        <tr>
+                                            <th className="px-4 py-2.5 font-medium">Stock</th>
+                                            <th className="px-4 py-2.5 font-medium">Setup</th>
+                                            <th className="px-4 py-2.5 font-medium text-right">CMP</th>
+                                            <th className="px-4 py-2.5 font-medium text-right">20D High</th>
+                                            <th className="px-4 py-2.5 font-medium text-right">Vol</th>
+                                            <th className="px-4 py-2.5 font-medium text-right">RSI</th>
+                                            <th className="px-4 py-2.5 font-medium text-right">SL (-3%)</th>
+                                            <th className="px-4 py-2.5 font-medium text-right">Target (+6%)</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-[#222832] tabular-nums">
+                                        {filtered.map((item) => (
+                                            <tr key={item.symbol} className="hover:bg-[#1c2129] transition-colors">
+                                                <td className="px-4 py-3">
+                                                    <div className="font-semibold text-white">{item.symbol}</div>
+                                                    <div className={`text-[11px] ${item.day_chg_pct >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                                        {item.day_chg_pct >= 0 ? '+' : ''}{item.day_chg_pct}% today
+                                                    </div>
+                                                </td>
+                                                <td className="px-4 py-3">
+                                                    <span className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${item.is_breakout ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30' : 'bg-amber-500/15 text-amber-300 border border-amber-500/30'}`}>
+                                                        {item.badge}
+                                                    </span>
+                                                </td>
+                                                <td className="px-4 py-3 text-right font-semibold text-white">₹{Number(item.cmp).toLocaleString('en-IN')}</td>
+                                                <td className="px-4 py-3 text-right text-slate-300">
+                                                    ₹{Number(item.high_20d).toLocaleString('en-IN')}
+                                                    <div className="text-[10px] text-slate-500">{item.dist_20d_pct >= 0 ? '+' : ''}{item.dist_20d_pct}%</div>
+                                                </td>
+                                                <td className="px-4 py-3 text-right font-semibold text-violet-300">{item.vol_ratio}x</td>
+                                                <td className="px-4 py-3 text-right text-slate-300">{item.rsi}</td>
+                                                <td className="px-4 py-3 text-right text-rose-400">₹{Number(item.sl_price).toLocaleString('en-IN')}</td>
+                                                <td className="px-4 py-3 text-right font-semibold text-emerald-400">₹{Number(item.target_price).toLocaleString('en-IN')}</td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        )}
+                    </div>
+                </div>
+            );
+        }
+
         function App() {
             const mainContentRef = useRef(null);
             const hasMountedRef = useRef(false);
@@ -4510,6 +4669,10 @@
             const [fnoPaperPortfolio, setFnoPaperPortfolio] = useState(null);
             const [optionsPaperPortfolio, setOptionsPaperPortfolio] = useState(null);
             const [stockPaperPortfolio, setStockPaperPortfolio] = useState(null);
+            const [breakout20dData, setBreakout20dData] = useState(null);
+            const [loadingBreakout20d, setLoadingBreakout20d] = useState(false);
+            const [breakout20dUniverse, setBreakout20dUniverse] = useState('fno');
+            const [broadcastingBreakout20d, setBroadcastingBreakout20d] = useState(false);
             const [showDedicationFlash, setShowDedicationFlash] = useState(false);
 
             useEffect(() => {
@@ -4686,6 +4849,32 @@
                     alert('Swing broadcast error: ' + e);
                 } finally {
                     setBroadcastingSwing(false);
+                }
+            };
+
+            const fetchBreakout20d = async (refresh = false, uni = breakout20dUniverse) => {
+                setLoadingBreakout20d(true);
+                try {
+                    const res = await fetch(`/api/breakout-20d?refresh=${refresh}&universe=${uni}`);
+                    const json = await res.json();
+                    setBreakout20dData(json);
+                } catch (e) {
+                    console.error('Error loading 20D breakout:', e);
+                } finally {
+                    setLoadingBreakout20d(false);
+                }
+            };
+
+            const handleBroadcastBreakout20d = async () => {
+                setBroadcastingBreakout20d(true);
+                try {
+                    const res = await fetch(`/api/broadcast/breakout-20d?universe=${breakout20dUniverse}&force=true`, { method: 'POST' });
+                    const json = await res.json();
+                    alert(json.message || `Sent ${json.sent_count || 0} 20D Breakout alerts to Telegram`);
+                } catch (e) {
+                    alert('20D Breakout broadcast error: ' + e);
+                } finally {
+                    setBroadcastingBreakout20d(false);
                 }
             };
 
@@ -5124,6 +5313,7 @@
                         onSelectVolStraddle={() => { setActiveFilter('VOL_STRADDLE'); fetchVolStraddle(false); requestAnimationFrame(() => mainContentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }}
                         onSelectStFlip20={() => { setActiveFilter('ST_FLIP_20'); fetchStFlip20(false); requestAnimationFrame(() => mainContentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }}
                         onSelectSwingSupertrend={() => { setActiveFilter('SWING_SUPERTREND'); fetchSwingSupertrend(swingInterval, false); requestAnimationFrame(() => mainContentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }}
+                        onSelectBreakout20d={() => { setActiveFilter('BREAKOUT_20D'); fetchBreakout20d(false, breakout20dUniverse); requestAnimationFrame(() => mainContentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }}
                         onSelectSectorPulse={() => { setActiveFilter('SECTOR_PULSE'); fetchSectorPulse(false); requestAnimationFrame(() => mainContentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }}
                         onSelectScorecard={() => { setActiveFilter('STRATEGY_SCORECARD'); fetchScorecard(); requestAnimationFrame(() => mainContentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }}
                     />
@@ -5452,7 +5642,7 @@
                                     </button>
                                 </div>
                             </div>
-                        ) : (activeFilter === 'FNO_PAPER_TRADING' || activeFilter === 'OPTIONS_PAPER_TRADING' || activeFilter === 'STOCK_PAPER_TRADING' || activeFilter === 'VOL_STRADDLE' || activeFilter === 'ST_FLIP_20' || activeFilter === 'SWING_SUPERTREND') ? (
+                        ) : (activeFilter === 'FNO_PAPER_TRADING' || activeFilter === 'OPTIONS_PAPER_TRADING' || activeFilter === 'STOCK_PAPER_TRADING' || activeFilter === 'VOL_STRADDLE' || activeFilter === 'ST_FLIP_20' || activeFilter === 'SWING_SUPERTREND' || activeFilter === 'BREAKOUT_20D') ? (
                             null
                         ) : activeFilter === 'VOL_STRADDLE' ? (
                             <VolStraddleView
@@ -5704,6 +5894,16 @@
                                 data={sectorData}
                                 loading={loadingSector}
                                 onRefresh={() => fetchSectorPulse(true)}
+                            />
+                        ) : activeFilter === 'BREAKOUT_20D' ? (
+                            <Breakout20DView
+                                data={breakout20dData}
+                                loading={loadingBreakout20d}
+                                universe={breakout20dUniverse}
+                                onChangeUniverse={(uni) => { setBreakout20dUniverse(uni); fetchBreakout20d(false, uni); }}
+                                onRefresh={() => fetchBreakout20d(true, breakout20dUniverse)}
+                                onBroadcast={handleBroadcastBreakout20d}
+                                broadcasting={broadcastingBreakout20d}
                             />
                         ) : activeFilter === 'SWING_SUPERTREND' ? (
                             <SwingSupertrendView

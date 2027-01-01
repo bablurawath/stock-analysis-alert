@@ -80,6 +80,8 @@ from supertrend_scanner import (
     scan_swing_supertrend_218,
     broadcast_swing_supertrend_alerts,
     broadcast_rvnl_watch_alerts,
+    scan_20d_breakout_swing,
+    broadcast_20d_breakout_swing,
 )
 from vol_straddle_service import (
     auto_enter_vol_straddles,
@@ -224,6 +226,7 @@ def background_worker():
                     broadcast_sector_pulse(force=False)
                 if now_ist.hour == 15 and now_ist.minute >= 18:
                     broadcast_swing_supertrend_alerts(force=False, interval="1d")
+                    broadcast_20d_breakout_swing(force=False, universe="fno")
                 if now_ist.hour == 15 and 18 <= now_ist.minute <= 40:
                     broadcast_closing_shockwave_report(force=False)
         except Exception as e:
@@ -510,6 +513,17 @@ def _safe_json_response(fn, *args, **kwargs):
 @app.get("/api/supertrend/swing")
 def api_supertrend_swing(interval: str = "1h", refresh: bool = False, universe: str = "all"):
     return _safe_json_response(scan_swing_supertrend_218, interval=interval, force_refresh=refresh, universe=universe)
+
+
+@app.get("/api/breakout-20d")
+def api_breakout_20d(refresh: bool = False, universe: str = "fno"):
+    return _safe_json_response(scan_20d_breakout_swing, force_refresh=refresh, universe=universe)
+
+
+@app.post("/api/broadcast/breakout-20d")
+@app.get("/api/broadcast/breakout-20d")
+def api_broadcast_breakout_20d(force: bool = True, universe: str = "fno"):
+    return _safe_json_response(broadcast_20d_breakout_swing, force=force, universe=universe)
 
 @app.post("/api/broadcast/supertrend-swing")
 @app.get("/api/broadcast/supertrend-swing")

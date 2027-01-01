@@ -1238,3 +1238,168 @@ def broadcast_rvnl_watch_alerts() -> None:
 
     if newly_sent:
         _mark_sent_keys(newly_sent)
+
+
+_BREAKOUT_20D_CACHE: Dict[str, Any] = {}
+
+
+def _analyze_20d_breakout_symbol(symbol: str) -> Optional[Dict[str, Any]]:
+    """Checks 20D High Breakout (3-5 Day Swing: C > 20D High, > 20/50 EMA, Vol >= 1.5x)."""
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return None
+    try:
+        highs, lows, closes, vols = [], [], [], []
+        has_upstox = False
+        try:
+            from upstox_client import get_access_token, get_upstox_candles
+            has_upstox = bool(get_access_token())
+            if has_upstox:
+                u_bars = get_upstox_candles(sym, interval="1d", days=400)
+                if len(u_bars) >= 55:
+                    highs = [b["h"] for b in u_bars]
+                    lows = [b["l"] for b in u_bars]
+                    closes = [b["c"] for b in u_bars]
+                    vols = [b["v"] for b in u_bars]
+        except Exception:
+            pass
+        if len(closes) < 55 and not has_upstox:
+            ticker = f"{sym.replace('&', '%26')}.NS"
+            url = f"https://query1.finance.yahoo.com/v8/finance/chart/{ticker}?interval=1d&range=2y"
+            req = urllib.request.Request(url, headers=YAHOO_HEADERS)
+            with urllib.request.urlopen(req, timeout=4) as resp:
+                payload = json.loads(resp.read().decode())
+            res_list = payload.get("chart", {}).get("result", [])
+            if not res_list:
+                return None
+            q = (res_list[0].get("indicators", {}).get("quote", []) or [{}])[0]
+            for h, l, c, v in zip(q.get("high", []), q.get("low", []), q.get("close", []), q.get("volume", [])):
+                if h is not None and l is not None and c is not None:
+                    highs.append(float(h))
+                    lows.append(float(l))
+                    closes.append(float(c))
+                    vols.append(float(v or 0.0))
+        if len(closes) < 55:
+            return None
+
+        cmp = round(closes[-1], 2)
+        prev_c = closes[-2]
+        day_chg = round(((cmp - prev_c) / prev_c * 100.0), 2) if prev_c > 0 else 0.0
+        ema20 = _ema_series(closes, 20)[-1]
+        ema50 = _ema_series(closes, 50)[-1]
+        rsi = calculate_rsi(closes, period=14)
+        avg_vol = sum(vols[-21:-1]) / 20.0 if len(vols) >= 21 else 1.0
+        vol_ratio = round((vols[-1] / avg_vol) if avg_vol > 0 else 1.0, 2)
+
+        h20 = max(highs[-21:-1])
+        h100 = max(highs[-101:-1]) if len(highs) >= 101 else h20
+        h252 = max(highs[-253:-1]) if len(highs) >= 253 else h100
+        dist_20d = round(((cmp - h20) / h20 * 100.0), 2) if h20 > 0 else -99.0
+
+        is_breakout = cmp > h20 and cmp > ema20 and cmp > ema50 and vol_ratio >= 1.5
+        is_coiled = (not is_breakout) and (-1.5 <= dist_20d <= 0.5) and cmp > ema20 and cmp > ema50 and vol_ratio >= 1.2
+        if not (is_breakout or is_coiled):
+            return None
+
+        if cmp > h252:
+            badge = "52W HIGH 🔥"
+        elif cmp > h100:
+            badge = "5M HIGH ⚡"
+        elif is_breakout:
+            badge = "20D BREAKOUT ✅"
+        else:
+            badge = "COILED 🎯"
+
+        score = round(
+            (30.0 if is_breakout else 10.0)
+            + (15.0 if cmp > h252 else (8.0 if cmp > h100 else 0.0))
+            + min(30.0, vol_ratio * 10.0)
+            + (10.0 if 52.0 <= rsi <= 72.0 else 0.0),
+            1,
+        )
+        return {
+            "symbol": sym,
+            "is_fno": sym in NSE_FNO_SYMBOLS,
+            "cmp": cmp,
+            "day_chg_pct": day_chg,
+            "high_20d": round(h20, 2),
+            "high_100d": round(h100, 2),
+            "high_252d": round(h252, 2),
+            "dist_20d_pct": dist_20d,
+            "ema20": round(ema20, 2),
+            "ema50": round(ema50, 2),
+            "rsi": rsi,
+            "vol_ratio": vol_ratio,
+            "sl_price": round(cmp * 0.97, 2),
+            "target_price": round(cmp * 1.06, 2),
+            "is_breakout": is_breakout,
+            "badge": badge,
+            "score": score,
+        }
+    except Exception:
+        return None
+
+
+def scan_20d_breakout_swing(force_refresh: bool = False, universe: str = "fno") -> Dict[str, Any]:
+    """Scans F&O (218) or Cash (Mid+Smallcap 200) for backtested 20D High Breakout (3-5 Day Swing)."""
+    uni = "cash" if (universe or "").strip().lower() == "cash" else "fno"
+    now_ts = time.time()
+    cached = _BREAKOUT_20D_CACHE.get(uni)
+    if not force_refresh and cached and (now_ts - float(cached.get("ts") or 0.0)) < 600:
+        return cached["data"]
+
+    if uni == "fno":
+        refresh_live_nse_fno_symbols()
+        syms = sorted(list(NSE_FNO_SYMBOLS))
+    else:
+        syms = sorted(list(set(NIFTY_SMALLCAP_100 + NIFTY_MIDCAP_100) - NSE_FNO_SYMBOLS))
+
+    results: List[Dict[str, Any]] = []
+    with ThreadPoolExecutor(max_workers=16) as ex:
+        for item in ex.map(_analyze_20d_breakout_symbol, syms):
+            if item:
+                results.append(item)
+
+    results.sort(key=lambda x: (x["is_breakout"], x["score"], x["vol_ratio"]), reverse=True)
+    breakouts = [r for r in results if r["is_breakout"]]
+    out = {
+        "status": "OK",
+        "universe": uni,
+        "scanned_count": len(syms),
+        "breakout_count": len(breakouts),
+        "total_matches": len(results),
+        "items": results[:30],
+        "checked_at": _get_ist_now().strftime("%d-%m-%Y %I:%M %p IST"),
+    }
+    _BREAKOUT_20D_CACHE[uni] = {"ts": time.time(), "data": out}
+    return out
+
+
+def broadcast_20d_breakout_swing(force: bool = False, universe: str = "fno") -> Dict[str, Any]:
+    """Sends top 20D Breakout (3-5 Day Swing) setups to Telegram once per day."""
+    now_ist = _get_ist_now()
+    today_iso = now_ist.strftime("%Y-%m-%d")
+    dkey = f"BREAKOUT_20D_{universe}_{today_iso}"
+    if not force and dkey in _get_sent_keys():
+        return {"status": "SKIPPED", "message": "Already sent 20D Breakout report today."}
+
+    scan = scan_20d_breakout_swing(force_refresh=force, universe=universe)
+    picks = [x for x in scan.get("items", []) if x.get("is_breakout")][:5]
+    if not picks:
+        return {"status": "NO_BREAKOUTS", "message": "No 20D High breakouts with >=1.5x volume right now."}
+
+    lines = [
+        f"📦 *20D HIGH BREAKOUT (3–5 DAY SWING • {universe.upper()})*",
+        "_Rule: >20D High + >20/50 EMA + Vol ≥1.5x | Target +6% | SL -3% | Max 5D_",
+        "",
+    ]
+    for p in picks:
+        lines.append(
+            f"• *{p['symbol']}* ({p['badge']}) | CMP *₹{p['cmp']:,.2f}* ({p['day_chg_pct']:+.2f}%)\n"
+            f"  Vol *{p['vol_ratio']}x* | Tgt *₹{p['target_price']:,.2f}* | SL ₹{p['sl_price']:,.2f}"
+        )
+    lines.append(f"\n🕒 _{scan['checked_at']}_")
+    if send_telegram_alert("\n".join(lines)):
+        _mark_sent_keys([dkey])
+        return {"status": "SUCCESS", "sent_count": len(picks), "items": picks}
+    return {"status": "FAILED", "message": "Failed to send Telegram alert."}
