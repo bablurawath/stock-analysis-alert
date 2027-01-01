@@ -468,7 +468,7 @@ def get_upstox_candles(symbol: str, interval: str = "5m", days: int = 10) -> Lis
     iv = (interval or "5m").strip().lower()
     ckey = f"{symbol.upper()}_{iv}_{days}"
     now_ts = time.time()
-    ttl = 20.0 if iv in ("1m", "5m") else 45.0
+    ttl = 20.0 if iv in ("1m", "5m") else (300.0 if iv == "1d" else 45.0)
     with _CANDLE_CACHE_LOCK:
         cached = _CANDLE_CACHE.get(ckey)
         if cached and (now_ts - cached[0]) < ttl:
@@ -484,7 +484,7 @@ def get_upstox_candles(symbol: str, interval: str = "5m", days: int = 10) -> Lis
         from urllib.parse import quote
         enc_key = quote(ikey, safe="")
         hist_url = f"https://api.upstox.com/v2/historical-candle/{enc_key}/{up_iv}/{to_date}/{from_date}"
-        r_hist = requests.get(hist_url, headers=headers, timeout=10)
+        r_hist = requests.get(hist_url, headers=headers, timeout=5 if iv == "1d" else 10)
         if r_hist.ok:
             raw_all.extend((r_hist.json().get("data") or {}).get("candles") or [])
 

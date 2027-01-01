@@ -1509,16 +1509,6 @@ def get_paper_portfolio(
     active_symbols = list({t["symbol"] for t in trades if t.get("status") in ("OPEN", "PENDING_OPEN")})
     live_map: Dict[str, Dict[str, float]] = {}
     live_oc_map: Dict[str, Dict[str, Any]] = {}
-    # Fast-path: even when refresh_live=False, if market is open and any OPEN trade still has entry==current (0.00)
-    # or PENDING_OPEN is past 11:30 AM, run a single fast Upstox batch quote (<0.5s) to sync prices & expire stale queue.
-    if not refresh_live and market.get("is_open") and active_symbols:
-        needs_fast_sync = any(
-            (t.get("status") == "OPEN" and round(float(t.get("current_price") or 0.0), 2) == round(float(t.get("entry_price") or 0.0), 2))
-            or (t.get("status") == "PENDING_OPEN" and (now_ist.hour > 11 or (now_ist.hour == 11 and now_ist.minute >= 30)))
-            for t in trades
-        )
-        if needs_fast_sync:
-            refresh_live = True
 
     if refresh_live and active_symbols:
         # Pre-warm price cache with a single Upstox batch call during market hours

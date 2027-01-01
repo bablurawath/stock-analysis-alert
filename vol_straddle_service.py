@@ -152,13 +152,23 @@ def scan_top5_volume_5pct_movers(
     and returns the Top 5 for today's Day-2 Hedged CE+PE Straddle.
     """
     now_ts = time.time()
+    today_iso = get_ist_now().strftime("%Y-%m-%d")
     cached = _LAST_VOL_SCAN_CACHE.get("data")
     if not force_refresh and cached and (now_ts - float(_LAST_VOL_SCAN_CACHE.get("ts") or 0.0)) < 600:
         return cached
+    if not force_refresh:
+        try:
+            db_scan = load_kv_state("vol_straddle_t1_scan")
+            if isinstance(db_scan, dict) and db_scan.get("scan_date") == today_iso and db_scan.get("top5"):
+                _LAST_VOL_SCAN_CACHE["ts"] = now_ts
+                _LAST_VOL_SCAN_CACHE["data"] = db_scan
+                return db_scan
+        except Exception:
+            pass
 
     raw_movers: List[Dict[str, Any]] = []
     all_scanned: List[Dict[str, Any]] = []
-    with ThreadPoolExecutor(max_workers=6) as ex:
+    with ThreadPoolExecutor(max_workers=12) as ex:
         for item in ex.map(_fetch_yesterday_move_and_vol, list(NSE_FNO_SYMBOLS)):
             if item:
                 item["rank_score"] = round(item["abs_chg_pct"] * max(1.0, item["vol_ratio"]), 2)
@@ -190,6 +200,7 @@ def scan_top5_volume_5pct_movers(
 
     out = {
         "source": "Yesterday (T-1) F&O Close + Vol",
+        "scan_date": today_iso,
         "scanned_at": get_ist_now().strftime("%d-%m-%Y %I:%M %p IST"),
         "min_move_pct": min_move_pct,
         "total_5pct_movers": len(raw_movers),
@@ -198,6 +209,10 @@ def scan_top5_volume_5pct_movers(
     if all_scanned:
         _LAST_VOL_SCAN_CACHE["ts"] = time.time()
         _LAST_VOL_SCAN_CACHE["data"] = out
+        try:
+            save_kv_state("vol_straddle_t1_scan", out)
+        except Exception:
+            pass
     return out
 
 
