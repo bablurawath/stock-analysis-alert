@@ -131,6 +131,7 @@ async def security_and_rate_limit_middleware(request: Request, call_next):
         # Protect Result-Day Straddle (GET+POST) and all write/broadcast endpoints with 4h Admin Session
         is_protected_admin_route = (
             path.startswith("/api/result-straddle")
+            or path.startswith("/api/fno-results/upcoming-3day")
             or path.startswith("/api/broadcast/")
             or (
                 request.method == "POST"
