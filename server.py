@@ -93,6 +93,15 @@ from vol_straddle_service import (
     scan_top5_volume_5pct_movers,
     set_vol_straddle_target,
 )
+from result_straddle_service import (
+    auto_enter_result_straddles,
+    close_result_straddle_leg,
+    ensure_result_straddles_for_today,
+    get_result_straddle_portfolio,
+    refresh_and_monitor_result_straddles,
+    reset_result_straddles,
+    set_result_straddle_target,
+)
 from st_flip_paper_service import (
     close_st_flip_trade,
     get_st_flip_20_portfolio,
@@ -304,6 +313,14 @@ def vol_straddle_worker():
                     refresh_and_monitor_vol_straddles()
                 except Exception as e:
                     print(f"[VolStraddle Worker:monitor Error] {e}")
+                try:
+                    ensure_result_straddles_for_today()
+                except Exception as e:
+                    print(f"[ResultStraddle Worker:ensure Error] {e}")
+                try:
+                    refresh_and_monitor_result_straddles()
+                except Exception as e:
+                    print(f"[ResultStraddle Worker:monitor Error] {e}")
         except Exception as e:
             print(f"[VolStraddle Worker Error] {e}")
         time.sleep(45)
@@ -711,6 +728,31 @@ def api_vol_straddle_auto_enter(target_pct: Optional[float] = None, min_move: fl
 @app.post("/api/vol-straddle/target")
 def api_vol_straddle_target(target_pct: float = 28.0):
     return _safe_json_response(set_vol_straddle_target, target_pct=target_pct)
+
+
+@app.get("/api/result-straddle")
+def api_result_straddle_portfolio(refresh: bool = False):
+    return _safe_json_response(get_result_straddle_portfolio, refresh_live=refresh)
+
+
+@app.post("/api/result-straddle/auto-enter")
+def api_result_straddle_auto_enter(target_pct: Optional[float] = None):
+    return _safe_json_response(auto_enter_result_straddles, target_pct=target_pct, respect_timing=False)
+
+
+@app.post("/api/result-straddle/target")
+def api_result_straddle_target(target_pct: float = 28.0):
+    return _safe_json_response(set_result_straddle_target, target_pct=target_pct)
+
+
+@app.post("/api/result-straddle/close/{straddle_id}")
+def api_result_straddle_close(straddle_id: str, leg: str = "BOTH"):
+    return _safe_json_response(close_result_straddle_leg, straddle_id=straddle_id, leg=leg)
+
+
+@app.post("/api/result-straddle/reset")
+def api_result_straddle_reset():
+    return _safe_json_response(reset_result_straddles)
 
 
 @app.post("/api/vol-straddle/close/{straddle_id}")

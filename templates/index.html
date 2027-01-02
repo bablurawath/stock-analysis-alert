@@ -129,7 +129,7 @@
         // ====================================================================
         // 1. NAVBAR COMPONENT
         // ====================================================================
-        function Navbar({ activeFilter, onSelectFnoPaper, onSelectOptionsPaper, onSelectStockPaper, onSelectVolStraddle, onSelectStFlip20, onSelectSwingSupertrend, onSelectBreakout20d, onSelectSectorPulse, onSelectScorecard }) {
+        function Navbar({ activeFilter, onSelectFnoPaper, onSelectOptionsPaper, onSelectStockPaper, onSelectVolStraddle, onSelectResultStraddle, onSelectStFlip20, onSelectSwingSupertrend, onSelectBreakout20d, onSelectSectorPulse, onSelectScorecard }) {
             const [showAdminModal, setShowAdminModal] = useState(false);
             const [adminKey, setAdminKey] = useState('');
             const [adminError, setAdminError] = useState('');
@@ -223,6 +223,15 @@
                                     <i className="fa-solid fa-arrows-split-up-and-left text-xs"></i>
                                     <span className="hidden sm:inline">5%+ Vol Straddle</span>
                                     <span className="sm:hidden">Straddle 5%+</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={onSelectResultStraddle}
+                                    className={`inline-flex items-center space-x-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-bold border transition duration-200 whitespace-nowrap ${activeFilter === 'RESULT_STRADDLE' ? 'bg-gradient-to-r from-amber-500 to-rose-500 text-white border-amber-300 shadow-lg shadow-amber-500/25' : 'bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 hover:text-white border-amber-500/30'}`}
+                                    title="Result-Day F&O Straddle/Strangle (IVP < 75%, Timing & Cost-Edge Filtered)">
+                                    <i className="fa-solid fa-bolt text-xs"></i>
+                                    <span className="hidden sm:inline">Result Straddle</span>
+                                    <span className="sm:hidden">Res Straddle</span>
                                 </button>
                                 <button
                                     type="button"
@@ -4487,6 +4496,205 @@
             );
         }
 
+        function ResultStraddleView({ data, loading, onRefresh, onAutoEnter, onChangeTarget, onCloseLeg, onReset }) {
+            const [dateTab, setDateTab] = useState('TODAY');
+            const straddles = data?.straddles || [];
+            const lastScan = data?.last_scan || null;
+            const topCands = lastScan?.top_candidates || [];
+            const targetPct = Number(data?.target_pct || 28);
+            const todayIso = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+            const todayStraddles = straddles.filter((s) => s.trade_date === todayIso);
+            const historyStraddles = straddles.filter((s) => s.trade_date !== todayIso);
+            const activeStraddles = dateTab === 'TODAY' ? todayStraddles : historyStraddles;
+
+            const tabInvested = activeStraddles.reduce((acc, s) => acc + Number(s.total_invested || 0), 0);
+            const tabPnl = activeStraddles.reduce((acc, s) => acc + Number(s.net_pnl || 0), 0);
+            const tabPnlPct = tabInvested > 0 ? (tabPnl / tabInvested) * 100 : 0;
+            const fmtINR = (v) => {
+                const n = Number(v || 0);
+                const sign = n > 0 ? '+' : n < 0 ? '-' : '';
+                return `${sign}₹${Math.abs(n).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+            };
+            const pnlCls = (v) => Number(v || 0) > 0 ? 'text-emerald-400' : Number(v || 0) < 0 ? 'text-rose-400' : 'text-slate-300';
+
+            const allLegs = [];
+            activeStraddles.forEach((st) => {
+                [st.ce_leg, st.pe_leg].forEach((leg) => { allLegs.push({ st, leg }); });
+            });
+
+            return (
+                <div className="space-y-4 text-slate-200 transition-all duration-200">
+                    <div className="bg-[#161a20] border border-[#262c36] rounded-xl p-4 shadow-lg">
+                        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+                            <div>
+                                <div className="flex items-center gap-2.5 flex-wrap">
+                                    <h2 className="text-base sm:text-lg font-semibold text-white">Result-Day Straddle / Strangle</h2>
+                                    <span className="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                                        IVP &lt; 75% • Avg Move ≥ 2.2% • 14:45 Post-Mkt Entry
+                                    </span>
+                                </div>
+                                <p className="text-xs text-slate-400 mt-1">
+                                    Selects Today’s F&amp;O Result stocks with undervalued IV, checks historical move vs option cost, and enters 1-OTM Strangle / ATM Straddle based on filing timing.
+                                </p>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                                <div className="inline-flex items-center bg-[#111419] border border-[#262c36] rounded-lg p-0.5 text-xs">
+                                    <span className="text-slate-400 px-2">Target</span>
+                                    {[25, 28, 30].map((pct) => (
+                                        <button key={pct} type="button" onClick={() => onChangeTarget(pct)}
+                                            className={`px-2.5 py-1 rounded font-medium transition ${Math.round(targetPct) === pct ? 'bg-amber-600 text-white' : 'text-slate-400 hover:text-white'}`}>
+                                            {pct}%
+                                        </button>
+                                    ))}
+                                </div>
+                                <button type="button" onClick={onAutoEnter} disabled={loading}
+                                    className="px-3 py-1.5 rounded-lg text-xs font-medium bg-amber-600 hover:bg-amber-500 text-white transition disabled:opacity-50">
+                                    {loading ? 'Scanning...' : 'Scan & Buy Results'}
+                                </button>
+                                <button type="button" onClick={onRefresh} disabled={loading}
+                                    className="px-3 py-1.5 rounded-lg text-xs font-medium bg-[#212730] hover:bg-[#2a313c] text-slate-200 border border-[#2f3744] transition disabled:opacity-50">
+                                    Refresh
+                                </button>
+                                <button type="button" onClick={onReset} disabled={loading}
+                                    className="px-3 py-1.5 rounded-lg text-xs font-medium bg-transparent hover:bg-rose-500/10 text-slate-400 hover:text-rose-300 border border-[#2f3744] transition disabled:opacity-50">
+                                    Reset
+                                </button>
+                            </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-4 mt-4 border-t border-[#262c36]">
+                            <div>
+                                <div className="text-[11px] uppercase tracking-wider text-slate-400">{dateTab === 'TODAY' ? "Today's P&L" : 'History P&L'}</div>
+                                <div className={`text-lg sm:text-xl font-semibold tabular-nums mt-0.5 ${pnlCls(tabPnl)}`}>
+                                    {fmtINR(tabPnl)} <span className="text-xs font-normal">({tabPnlPct > 0 ? '+' : ''}{tabPnlPct.toFixed(2)}%)</span>
+                                </div>
+                            </div>
+                            <div>
+                                <div className="text-[11px] uppercase tracking-wider text-slate-400">Invested</div>
+                                <div className="text-lg sm:text-xl font-semibold tabular-nums text-white mt-0.5">₹{tabInvested.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</div>
+                            </div>
+                            <div>
+                                <div className="text-[11px] uppercase tracking-wider text-slate-400">Active / Total</div>
+                                <div className="text-lg sm:text-xl font-semibold tabular-nums text-white mt-0.5">
+                                    {activeStraddles.filter((s) => s.status !== 'CLOSED').length} <span className="text-xs font-normal text-slate-400">/ {activeStraddles.length} Straddles</span>
+                                </div>
+                            </div>
+                            <div>
+                                <div className="text-[11px] uppercase tracking-wider text-slate-400">Qualified Today</div>
+                                <div className="text-lg sm:text-xl font-semibold tabular-nums text-amber-300 mt-0.5">{lastScan?.qualified_count || 0}</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    {topCands.length > 0 && (
+                        <div className="bg-[#161a20] border border-[#262c36] rounded-xl overflow-hidden shadow-lg">
+                            <div className="px-4 py-2.5 border-b border-[#262c36] flex items-center justify-between text-xs">
+                                <span className="font-semibold text-white">Today&apos;s Qualified Result Stocks</span>
+                                <span className="text-slate-400">{lastScan?.scanned_at}</span>
+                            </div>
+                            <div className="overflow-x-auto">
+                                <table className="w-full text-left text-xs">
+                                    <thead className="text-[11px] uppercase text-slate-400 bg-[#12151a] border-b border-[#262c36]">
+                                        <tr>
+                                            <th className="px-4 py-2 font-medium">Symbol</th>
+                                            <th className="px-4 py-2 font-medium">Timing</th>
+                                            <th className="px-4 py-2 font-medium text-right">Avg Move</th>
+                                            <th className="px-4 py-2 font-medium text-right">IVP</th>
+                                            <th className="px-4 py-2 font-medium text-right">BE %</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-[#222832] tabular-nums">
+                                        {topCands.map((c) => (
+                                            <tr key={c.symbol} className="hover:bg-[#1c2129]">
+                                                <td className="px-4 py-2.5 font-semibold text-white">{c.symbol}</td>
+                                                <td className="px-4 py-2.5 text-slate-300">{c.timing_habit}</td>
+                                                <td className="px-4 py-2.5 text-right text-emerald-400">{c.avg_abs_move}%</td>
+                                                <td className="px-4 py-2.5 text-right text-amber-300">{c.ivp_pct != null ? `${c.ivp_pct}%` : '—'}</td>
+                                                <td className="px-4 py-2.5 text-right text-slate-300">{c.straddle_be_pct ? `${c.straddle_be_pct}%` : '—'}</td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    )}
+
+                    <div className="bg-[#161a20] border border-[#262c36] rounded-xl overflow-hidden shadow-lg">
+                        <div className="px-4 py-2.5 border-b border-[#262c36] flex items-center justify-between gap-2">
+                            <div className="inline-flex bg-[#111419] border border-[#262c36] rounded-md p-0.5 text-xs">
+                                <button type="button" onClick={() => setDateTab('TODAY')}
+                                    className={`px-3 py-1 rounded font-semibold transition ${dateTab === 'TODAY' ? 'bg-amber-600 text-white' : 'text-slate-400 hover:text-white'}`}>
+                                    Today ({todayStraddles.length})
+                                </button>
+                                <button type="button" onClick={() => setDateTab('HISTORY')}
+                                    className={`px-3 py-1 rounded font-semibold transition ${dateTab === 'HISTORY' ? 'bg-amber-600 text-white' : 'text-slate-400 hover:text-white'}`}>
+                                    History ({historyStraddles.length})
+                                </button>
+                            </div>
+                            <span className="text-xs text-slate-400">{allLegs.length} Legs</span>
+                        </div>
+                        {allLegs.length === 0 ? (
+                            <div className="p-8 text-center text-xs text-slate-400">
+                                {dateTab === 'TODAY'
+                                    ? <>No Result-Day Straddles for today ({todayIso}) yet. Click <strong className="text-white">Scan &amp; Buy Results</strong> or wait for scheduled entry.</>
+                                    : 'No past Result-Day Straddle history yet.'}
+                            </div>
+                        ) : (
+                            <div className="overflow-x-auto">
+                                <table className="w-full text-left text-xs">
+                                    <thead className="text-[11px] uppercase text-slate-400 bg-[#12151a] border-b border-[#262c36]">
+                                        <tr>
+                                            <th className="px-4 py-2.5 font-medium">Instrument</th>
+                                            <th className="px-4 py-2.5 font-medium text-right">Qty</th>
+                                            <th className="px-4 py-2.5 font-medium text-right">Avg</th>
+                                            <th className="px-4 py-2.5 font-medium text-right">LTP / Exit</th>
+                                            <th className="px-4 py-2.5 font-medium text-right">P&amp;L</th>
+                                            <th className="px-4 py-2.5 font-medium text-right">Chg %</th>
+                                            <th className="px-4 py-2.5 font-medium">Status</th>
+                                            <th className="px-4 py-2.5 font-medium text-right">Action</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-[#222832] tabular-nums">
+                                        {allLegs.map(({ st, leg }) => {
+                                            const isOpen = leg.status === 'OPEN';
+                                            const lPnl = Number(leg.pnl || 0);
+                                            const lPct = Number(leg.pnl_pct || 0);
+                                            return (
+                                                <tr key={`${st.id}_${leg.option_type}`} className="hover:bg-[#1c2129]">
+                                                    <td className="px-4 py-2.5">
+                                                        <div className="font-semibold text-white">{st.symbol} <span className="text-slate-300 font-normal">{leg.strike} {leg.option_type}</span></div>
+                                                        <div className="text-[11px] text-slate-500">AvgMove {st.avg_abs_move}% • Cost {st.cost_pct || '—'}% • {st.entered_at}</div>
+                                                    </td>
+                                                    <td className="px-4 py-2.5 text-right text-slate-300">{leg.qty}</td>
+                                                    <td className="px-4 py-2.5 text-right text-slate-300">₹{Number(leg.entry_price || 0).toFixed(2)}</td>
+                                                    <td className="px-4 py-2.5 text-right text-white font-medium">₹{Number((isOpen ? leg.current_price : leg.exit_price) || 0).toFixed(2)}</td>
+                                                    <td className={`px-4 py-2.5 text-right font-semibold ${pnlCls(lPnl)}`}>{fmtINR(lPnl)}</td>
+                                                    <td className={`px-4 py-2.5 text-right font-medium ${pnlCls(lPct)}`}>{lPct > 0 ? '+' : ''}{lPct.toFixed(2)}%</td>
+                                                    <td className="px-4 py-2.5">
+                                                        <span className={`px-2 py-0.5 rounded text-[10px] font-medium ${isOpen ? 'bg-amber-500/15 text-amber-300' : lPnl >= 0 ? 'bg-emerald-500/15 text-emerald-300' : 'bg-rose-500/15 text-rose-300'}`}>
+                                                            {isOpen ? 'OPEN' : (leg.exit_reason || 'CLOSED')}
+                                                        </span>
+                                                    </td>
+                                                    <td className="px-4 py-2.5 text-right">
+                                                        {isOpen && (
+                                                            <button type="button" onClick={() => onCloseLeg(st.id, leg.option_type)}
+                                                                className="px-2 py-0.5 rounded text-[11px] bg-[#212730] hover:bg-rose-500/20 text-slate-300 hover:text-rose-300 border border-[#2f3744]">
+                                                                Exit
+                                                            </button>
+                                                        )}
+                                                    </td>
+                                                </tr>
+                                            );
+                                        })}
+                                    </tbody>
+                                </table>
+                            </div>
+                        )}
+                    </div>
+                </div>
+            );
+        }
+
         function Breakout20DView({ data, loading, universe, onChangeUniverse, onRefresh, onBroadcast, broadcasting }) {
             const [filterMode, setFilterMode] = useState('ALL');
             const items = data?.items || [];
@@ -4673,6 +4881,8 @@
             const [loadingBreakout20d, setLoadingBreakout20d] = useState(false);
             const [breakout20dUniverse, setBreakout20dUniverse] = useState('fno');
             const [broadcastingBreakout20d, setBroadcastingBreakout20d] = useState(false);
+            const [resultStraddleData, setResultStraddleData] = useState(null);
+            const [loadingResultStraddle, setLoadingResultStraddle] = useState(false);
             const [showDedicationFlash, setShowDedicationFlash] = useState(false);
 
             useEffect(() => {
@@ -4850,6 +5060,49 @@
                 } finally {
                     setBroadcastingSwing(false);
                 }
+            };
+
+            const fetchResultStraddle = async (silent = false, refresh = false) => {
+                if (!silent) setLoadingResultStraddle(true);
+                try {
+                    const res = await fetch(`/api/result-straddle?refresh=${refresh}`);
+                    const json = await res.json();
+                    setResultStraddleData(json);
+                } catch (e) { console.error('Result straddle error:', e); }
+                finally { if (!silent) setLoadingResultStraddle(false); }
+            };
+            const handleAutoEnterResultStraddle = async () => {
+                setLoadingResultStraddle(true);
+                try {
+                    const res = await fetch('/api/result-straddle/auto-enter', { method: 'POST' });
+                    const json = await res.json();
+                    if (json.portfolio) setResultStraddleData(json.portfolio);
+                    else await fetchResultStraddle(true);
+                } finally { setLoadingResultStraddle(false); }
+            };
+            const handleChangeResultStraddleTarget = async (pct) => {
+                setLoadingResultStraddle(true);
+                try {
+                    const res = await fetch(`/api/result-straddle/target?target_pct=${pct}`, { method: 'POST' });
+                    const json = await res.json();
+                    if (json.portfolio) setResultStraddleData(json.portfolio);
+                } finally { setLoadingResultStraddle(false); }
+            };
+            const handleCloseResultStraddleLeg = async (id, leg = 'BOTH') => {
+                setLoadingResultStraddle(true);
+                try {
+                    const res = await fetch(`/api/result-straddle/close/${id}?leg=${leg}`, { method: 'POST' });
+                    const json = await res.json();
+                    if (json.portfolio) setResultStraddleData(json.portfolio);
+                } finally { setLoadingResultStraddle(false); }
+            };
+            const handleResetResultStraddle = async () => {
+                setLoadingResultStraddle(true);
+                try {
+                    const res = await fetch('/api/result-straddle/reset', { method: 'POST' });
+                    const json = await res.json();
+                    if (json.portfolio) setResultStraddleData(json.portfolio);
+                } finally { setLoadingResultStraddle(false); }
             };
 
             const fetchBreakout20d = async (refresh = false, uni = breakout20dUniverse) => {
@@ -5311,6 +5564,7 @@
                         onSelectOptionsPaper={() => { setActiveFilter('OPTIONS_PAPER_TRADING'); fetchPaperPortfolio('options'); requestAnimationFrame(() => mainContentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }}
                         onSelectStockPaper={() => { setActiveFilter('STOCK_PAPER_TRADING'); fetchPaperPortfolio('stock'); requestAnimationFrame(() => mainContentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }}
                         onSelectVolStraddle={() => { setActiveFilter('VOL_STRADDLE'); fetchVolStraddle(false); requestAnimationFrame(() => mainContentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }}
+                        onSelectResultStraddle={() => { setActiveFilter('RESULT_STRADDLE'); fetchResultStraddle(false); requestAnimationFrame(() => mainContentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }}
                         onSelectStFlip20={() => { setActiveFilter('ST_FLIP_20'); fetchStFlip20(false); requestAnimationFrame(() => mainContentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }}
                         onSelectSwingSupertrend={() => { setActiveFilter('SWING_SUPERTREND'); fetchSwingSupertrend(swingInterval, false); requestAnimationFrame(() => mainContentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }}
                         onSelectBreakout20d={() => { setActiveFilter('BREAKOUT_20D'); fetchBreakout20d(false, breakout20dUniverse); requestAnimationFrame(() => mainContentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }}
@@ -5642,7 +5896,7 @@
                                     </button>
                                 </div>
                             </div>
-                        ) : (activeFilter === 'FNO_PAPER_TRADING' || activeFilter === 'OPTIONS_PAPER_TRADING' || activeFilter === 'STOCK_PAPER_TRADING' || activeFilter === 'VOL_STRADDLE' || activeFilter === 'ST_FLIP_20' || activeFilter === 'SWING_SUPERTREND' || activeFilter === 'BREAKOUT_20D') ? (
+                        ) : (activeFilter === 'FNO_PAPER_TRADING' || activeFilter === 'OPTIONS_PAPER_TRADING' || activeFilter === 'STOCK_PAPER_TRADING' || activeFilter === 'VOL_STRADDLE' || activeFilter === 'RESULT_STRADDLE' || activeFilter === 'ST_FLIP_20' || activeFilter === 'SWING_SUPERTREND' || activeFilter === 'BREAKOUT_20D') ? (
                             null
                         ) : activeFilter === 'VOL_STRADDLE' ? (
                             <VolStraddleView
@@ -5894,6 +6148,16 @@
                                 data={sectorData}
                                 loading={loadingSector}
                                 onRefresh={() => fetchSectorPulse(true)}
+                            />
+                        ) : activeFilter === 'RESULT_STRADDLE' ? (
+                            <ResultStraddleView
+                                data={resultStraddleData}
+                                loading={loadingResultStraddle}
+                                onRefresh={() => fetchResultStraddle(false, true)}
+                                onAutoEnter={handleAutoEnterResultStraddle}
+                                onChangeTarget={handleChangeResultStraddleTarget}
+                                onCloseLeg={handleCloseResultStraddleLeg}
+                                onReset={handleResetResultStraddle}
                             />
                         ) : activeFilter === 'BREAKOUT_20D' ? (
                             <Breakout20DView
