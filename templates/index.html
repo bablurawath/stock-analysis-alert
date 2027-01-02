@@ -4947,6 +4947,86 @@
             const [loadingScorecard, setLoadingScorecard] = useState(false);
             const [dailyTop1, setDailyTop1] = useState(null);
             const [loadingDailyTop1, setLoadingDailyTop1] = useState(false);
+            const [showAdminGate, setShowAdminGate] = useState(false);
+            const [adminGateKey, setAdminGateKey] = useState('');
+            const [adminGateError, setAdminGateError] = useState('');
+            const [adminGateLoading, setAdminGateLoading] = useState(false);
+            const pendingAdminActionRef = useRef(null);
+
+            const hasValidAdminSession = () => {
+                try {
+                    const tok = localStorage.getItem('admin_session_token');
+                    const exp = Number(localStorage.getItem('admin_session_exp') || 0);
+                    return Boolean(tok && exp > Date.now());
+                } catch (_) {
+                    return false;
+                }
+            };
+
+            useEffect(() => {
+                if (window.__adminFetchWrapped) return;
+                window.__adminFetchWrapped = true;
+                const origFetch = window.fetch.bind(window);
+                window.fetch = async (input, init = {}) => {
+                    const urlStr = typeof input === 'string' ? input : (input?.url || '');
+                    const nextInit = { ...init };
+                    if (urlStr.startsWith('/api/')) {
+                        try {
+                            const tok = localStorage.getItem('admin_session_token');
+                            const exp = Number(localStorage.getItem('admin_session_exp') || 0);
+                            if (tok && exp > Date.now()) {
+                                const headers = new Headers(nextInit.headers || {});
+                                if (!headers.has('x-admin-token')) headers.set('x-admin-token', tok);
+                                nextInit.headers = headers;
+                            }
+                        } catch (_) {}
+                    }
+                    const resp = await origFetch(input, nextInit);
+                    if (resp.status === 401 && urlStr.startsWith('/api/') && !urlStr.startsWith('/api/admin/')) {
+                        try {
+                            localStorage.removeItem('admin_session_token');
+                            localStorage.removeItem('admin_session_exp');
+                        } catch (_) {}
+                        setAdminGateError('Admin session expired or required (valid 4 hours).');
+                        setShowAdminGate(true);
+                    }
+                    return resp;
+                };
+            }, []);
+
+            const handleAdminGateSubmit = async (e) => {
+                e.preventDefault();
+                if (!adminGateKey.trim()) {
+                    setAdminGateError('Please enter your Admin Passcode.');
+                    return;
+                }
+                setAdminGateLoading(true);
+                setAdminGateError('');
+                try {
+                    const res = await fetch('/api/admin/login', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ key: adminGateKey.trim() }),
+                    });
+                    const json = await res.json();
+                    if (!res.ok || !json.token) {
+                        setAdminGateError(json.detail || 'Invalid Admin Passcode');
+                        return;
+                    }
+                    const expMs = Date.now() + (Number(json.expires_in_sec || 14400) * 1000);
+                    localStorage.setItem('admin_session_token', json.token);
+                    localStorage.setItem('admin_session_exp', String(expMs));
+                    setAdminGateKey('');
+                    setShowAdminGate(false);
+                    const cb = pendingAdminActionRef.current;
+                    pendingAdminActionRef.current = null;
+                    if (typeof cb === 'function') cb();
+                } catch (err) {
+                    setAdminGateError('Login error: ' + err.message);
+                } finally {
+                    setAdminGateLoading(false);
+                }
+            };
 
             const safeFetchJson = async (url, options = {}) => {
                 const res = await fetch(url, options);
@@ -5592,13 +5672,61 @@
                             </button>
                         </div>
                     )}
+                    {showAdminGate && (
+                        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+                            <div className="bg-gray-900 border border-amber-500/40 rounded-2xl max-w-sm w-full p-5 shadow-2xl">
+                                <div className="flex items-center justify-between mb-3">
+                                    <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                                        <i className="fa-solid fa-shield-halved text-amber-400"></i>
+                                        Admin Passcode (Valid 4 Hours)
+                                    </h3>
+                                    <button type="button" onClick={() => { setShowAdminGate(false); pendingAdminActionRef.current = null; }} className="text-gray-400 hover:text-white text-sm">
+                                        <i className="fa-solid fa-xmark"></i>
+                                    </button>
+                                </div>
+                                <p className="text-xs text-gray-400 mb-3">
+                                    Enter your Admin Passcode to unlock Result Straddle and protected actions for 4 hours.
+                                </p>
+                                <form onSubmit={handleAdminGateSubmit} className="space-y-3">
+                                    <input
+                                        type="password"
+                                        value={adminGateKey}
+                                        onChange={(e) => setAdminGateKey(e.target.value)}
+                                        placeholder="Enter ADMIN_SECRET..."
+                                        autoFocus
+                                        className="w-full px-3 py-2 rounded-xl bg-gray-800 border border-gray-700 text-sm text-white focus:outline-none focus:border-amber-400"
+                                    />
+                                    {adminGateError && <div className="text-xs text-rose-400">{adminGateError}</div>}
+                                    <button
+                                        type="submit"
+                                        disabled={adminGateLoading}
+                                        className="w-full py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold transition disabled:opacity-50">
+                                        {adminGateLoading ? 'Verifying...' : 'Unlock for 4 Hours'}
+                                    </button>
+                                </form>
+                            </div>
+                        </div>
+                    )}
                     <Navbar
                         activeFilter={activeFilter}
                         onSelectFnoPaper={() => { setActiveFilter('FNO_PAPER_TRADING'); fetchPaperPortfolio('fno'); requestAnimationFrame(() => mainContentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }}
                         onSelectOptionsPaper={() => { setActiveFilter('OPTIONS_PAPER_TRADING'); fetchPaperPortfolio('options'); requestAnimationFrame(() => mainContentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }}
                         onSelectStockPaper={() => { setActiveFilter('STOCK_PAPER_TRADING'); fetchPaperPortfolio('stock'); requestAnimationFrame(() => mainContentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }}
                         onSelectVolStraddle={() => { setActiveFilter('VOL_STRADDLE'); fetchVolStraddle(false); requestAnimationFrame(() => mainContentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }}
-                        onSelectResultStraddle={() => { setActiveFilter('RESULT_STRADDLE'); fetchResultStraddle(false); requestAnimationFrame(() => mainContentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }}
+                        onSelectResultStraddle={() => {
+                            const openRes = () => {
+                                setActiveFilter('RESULT_STRADDLE');
+                                fetchResultStraddle(false);
+                                requestAnimationFrame(() => mainContentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+                            };
+                            if (hasValidAdminSession()) {
+                                openRes();
+                            } else {
+                                pendingAdminActionRef.current = openRes;
+                                setAdminGateError('');
+                                setShowAdminGate(true);
+                            }
+                        }}
                         onSelectStFlip20={() => { setActiveFilter('ST_FLIP_20'); fetchStFlip20(false); requestAnimationFrame(() => mainContentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }}
                         onSelectSwingSupertrend={() => { setActiveFilter('SWING_SUPERTREND'); fetchSwingSupertrend(swingInterval, false); requestAnimationFrame(() => mainContentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }}
                         onSelectBreakout20d={() => { setActiveFilter('BREAKOUT_20D'); fetchBreakout20d(false, breakout20dUniverse); requestAnimationFrame(() => mainContentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }}

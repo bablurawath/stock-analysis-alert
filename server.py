@@ -1,13 +1,16 @@
+import hashlib
+import hmac
 import math
 import os
 import secrets
 import sys
 import threading
 import time
+from collections import defaultdict
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from typing import Optional
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
@@ -114,7 +117,62 @@ BASE_DIR = Path(__file__).resolve().parent
 TEMPLATE_FILE = BASE_DIR / "templates" / "index.html"
 STATIC_DIR = BASE_DIR / "static"
 
-app = FastAPI(title=APP_TITLE)
+app = FastAPI(title=APP_TITLE, docs_url=None, redoc_url=None, openapi_url=None)
+
+_RATE_LOCK = threading.Lock()
+_RATE_BUCKETS: dict = defaultdict(list)
+_ADMIN_SESSION_TTL_SEC = 4 * 3600  # 4 hours
+
+
+@app.middleware("http")
+async def security_and_rate_limit_middleware(request: Request, call_next):
+    path = request.url.path
+    if path.startswith("/api/") and path != "/health":
+        # Protect Result-Day Straddle (GET+POST) and all write/broadcast endpoints with 4h Admin Session
+        is_protected_admin_route = (
+            path.startswith("/api/result-straddle")
+            or path.startswith("/api/broadcast/")
+            or (
+                request.method == "POST"
+                and (
+                    path.startswith("/api/paper-trading/")
+                    or path.startswith("/api/vol-straddle/")
+                    or path.startswith("/api/st-flip-20/")
+                )
+            )
+        )
+        if is_protected_admin_route:
+            if not ADMIN_SECRET:
+                return JSONResponse(status_code=503, content={"detail": "Admin access disabled (ADMIN_SECRET not set)"})
+            hdr_tok = request.headers.get("x-admin-token")
+            hdr_key = request.headers.get("x-admin-key")
+            ok = _verify_admin_token(hdr_tok) or (bool(hdr_key) and secrets.compare_digest(hdr_key.strip(), ADMIN_SECRET))
+            if not ok:
+                return JSONResponse(status_code=401, content={"detail": "Admin login required (valid 4h)"})
+
+        fwd = request.headers.get("x-forwarded-for", "")
+        client_ip = (fwd.split(",")[0].strip() if fwd else (request.client.host if request.client else "unknown"))
+        is_heavy = (
+            request.method == "POST"
+            or "refresh=true" in str(request.url.query).lower()
+            or path.endswith("/scan")
+        )
+        limit = 10 if is_heavy else 60
+        bucket_key = f"{client_ip}:{'heavy' if is_heavy else 'std'}"
+        now_ts = time.time()
+        with _RATE_LOCK:
+            recent = [t for t in _RATE_BUCKETS[bucket_key] if now_ts - t < 60.0]
+            if len(recent) >= limit:
+                return JSONResponse(status_code=429, content={"detail": "Rate limit exceeded. Please wait a minute."})
+            recent.append(now_ts)
+            _RATE_BUCKETS[bucket_key] = recent
+
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
+    return response
 
 if STATIC_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
@@ -414,12 +472,75 @@ def api_broadcast_fno_last_quarter():
     res = broadcast_last_quarter_fno_report()
     return JSONResponse(content=res)
 
-def _require_admin(x_admin_key: Optional[str] = None, key: Optional[str] = None):
+def _issue_admin_token() -> str:
+    exp = int(time.time()) + _ADMIN_SESSION_TTL_SEC
+    payload = str(exp).encode("utf-8")
+    sig = hmac.new(ADMIN_SECRET.encode("utf-8"), payload, hashlib.sha256).hexdigest()
+    return f"{exp}.{sig}"
+
+
+def _verify_admin_token(token: Optional[str]) -> bool:
+    if not ADMIN_SECRET or not token or "." not in token:
+        return False
+    try:
+        exp_str, sig = token.strip().split(".", 1)
+        if int(exp_str) < int(time.time()):
+            return False
+        expected = hmac.new(ADMIN_SECRET.encode("utf-8"), exp_str.encode("utf-8"), hashlib.sha256).hexdigest()
+        return secrets.compare_digest(sig, expected)
+    except Exception:
+        return False
+
+
+def _require_admin(
+    x_admin_key: Optional[str] = None,
+    x_admin_token: Optional[str] = None,
+    key: Optional[str] = None,
+):
     if not ADMIN_SECRET:
         raise HTTPException(status_code=503, detail="Admin access is disabled (ADMIN_SECRET env var not set)")
+    if x_admin_token and _verify_admin_token(x_admin_token):
+        return True
     provided = (x_admin_key or key or "").strip()
-    if not provided or not secrets.compare_digest(provided, ADMIN_SECRET):
-        raise HTTPException(status_code=401, detail="Unauthorized: Invalid admin key")
+    if provided and secrets.compare_digest(provided, ADMIN_SECRET):
+        return True
+    raise HTTPException(status_code=401, detail="Unauthorized: Admin login required")
+
+
+def _require_admin_dep(
+    x_admin_key: Optional[str] = Header(default=None),
+    x_admin_token: Optional[str] = Header(default=None),
+):
+    return _require_admin(x_admin_key=x_admin_key, x_admin_token=x_admin_token)
+
+
+@app.post("/api/admin/login")
+async def api_admin_login(request: Request, x_admin_key: Optional[str] = Header(default=None)):
+    provided = (x_admin_key or "").strip()
+    if not provided:
+        try:
+            body = await request.json()
+            provided = str((body or {}).get("key") or "").strip()
+        except Exception:
+            pass
+    _require_admin(x_admin_key=provided)
+    return JSONResponse(content={
+        "ok": True,
+        "token": _issue_admin_token(),
+        "expires_in_sec": _ADMIN_SESSION_TTL_SEC,
+    })
+
+
+@app.get("/api/admin/session")
+def api_admin_session(
+    x_admin_key: Optional[str] = Header(default=None),
+    x_admin_token: Optional[str] = Header(default=None),
+):
+    ok = bool(ADMIN_SECRET) and (
+        _verify_admin_token(x_admin_token)
+        or (bool(x_admin_key) and secrets.compare_digest((x_admin_key or "").strip(), ADMIN_SECRET))
+    )
+    return JSONResponse(content={"authenticated": ok, "ttl_hours": 4})
 
 
 @app.get("/api/admin/export-fno-csv")
